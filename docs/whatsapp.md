@@ -15,6 +15,33 @@ provider: the coach sends each prepared message from their own WhatsApp. Locally
 and in unit tests the `dev` provider logs and never delivers, and inbound arrives
 through a guarded dev endpoint.
 
+## Product requirement (do not change)
+
+Progresso is a wrapper around the WhatsApp of the coach or the clinic. Every
+solution must obey these rules:
+
+1. Messages go from the coach's or the clinic's own number. Progresso is never the
+   sender. Do not propose one shared Progresso number for all clinics.
+2. The coach sends and receives messages inside Progresso. The coach does not
+   open WhatsApp to send or to read.
+3. The coach configures nothing. A connection step of one time is the maximum,
+   because WhatsApp must confirm that the coach owns the number.
+
+### Paths that obey the requirement
+
+| Path | Coach action | Needs | Main risk |
+| --- | --- | --- | --- |
+| Official Cloud API, Progresso as Tech Provider (Embedded Signup, coexistence) | One click and a Meta pop-up, or a QR scan from the WhatsApp Business app | Meta business verification, thus a registered business (CNPJ) | None for the number |
+| Unofficial client (for example Evolution API or Baileys) | One QR scan, as in WhatsApp Web | Only a server, no CNPJ | WhatsApp can ban the coach's number |
+
+These paths do not obey the requirement:
+
+- **Each coach makes their own Meta app and pastes a token.** The coach must
+  configure the app manually.
+- **One Progresso number for all clinics.** Progresso becomes the sender.
+- **The `wa.me` handoff.** The coach leaves the app to send messages. This path is
+  only a bridge until the official path is possible.
+
 ## Handoff mode (production today)
 
 The default when `WHATSAPP_PROVIDER` is unset or unknown; `dev` must be chosen
