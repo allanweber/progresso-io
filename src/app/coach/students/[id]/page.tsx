@@ -266,8 +266,11 @@ export default function StudentProfilePage() {
             <Archive className="size-4" />
             Arquivar
           </Button>
-        ) : (
-          // Free/Solo can't archive — the only removal is a permanent delete.
+        ) : null}
+
+        {(!canArchive ||
+          student.status === "archived" ||
+          student.deletionRequestedAt) && (
           <Button
             variant="outline"
             className="text-destructive hover:text-destructive"
@@ -279,6 +282,15 @@ export default function StudentProfilePage() {
           </Button>
         )}
       </div>
+
+      {student.deletionRequestedAt ? (
+        <div className="mt-3 rounded-[10px] bg-destructive/10 px-4 py-3 text-body-dense font-medium text-destructive">
+          O aluno pediu a exclusão dos dados em{" "}
+          {new Date(student.deletionRequestedAt).toLocaleDateString("pt-BR")}.
+          Exclua o aluno para atender ao pedido. A exclusão remove todos os dados
+          e as fotos.
+        </div>
+      ) : null}
 
       {invite.isSuccess && (
         <p className="mt-3 text-body-dense font-medium text-primary">
@@ -298,7 +310,6 @@ export default function StudentProfilePage() {
         </p>
       )}
 
-      {/* Permanent-delete confirmation (Free/Solo only). */}
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent>
           <DialogHeader>
@@ -310,9 +321,9 @@ export default function StudentProfilePage() {
               <span className="font-medium text-foreground">
                 {student.firstName} {student.lastName}
               </span>{" "}
-              permanentemente? Todo o histórico (dietas, treinos, check-ins) e o
-              acesso do aluno serão removidos. Esta ação não pode ser desfeita.
-              Arquivar alunos está disponível nos planos pagos.
+              permanentemente? Todo o histórico (anamnese, dietas, treinos,
+              check-ins e fotos) e o acesso do aluno serão removidos. Esta ação
+              não pode ser desfeita.
             </p>
             {hardDelete.error instanceof ApiError ? (
               <div className="rounded-[10px] bg-destructive/10 px-4 py-3 text-body-dense font-medium text-destructive">

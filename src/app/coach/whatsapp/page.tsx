@@ -609,6 +609,12 @@ export default function CoachWhatsappPage() {
                       <Send className="size-4" />
                     </Button>
                   </div>
+                ) : null}
+                {windowOpen ? (
+                  <p className="mt-2 px-1 text-xs text-muted-foreground">
+                    Não envie dados de saúde nem fotos pelo WhatsApp. Envie o
+                    link do portal.
+                  </p>
                 ) : (
                   <div className="flex flex-col gap-2">
                     <div

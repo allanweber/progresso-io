@@ -620,7 +620,7 @@ describe("deleting an aluno removes their WhatsApp history", () => {
     };
     expect(await messagesIn(doomedThread!)).toBeGreaterThan(0);
 
-    expect(await studentsDal.hardDeleteStudent(ctx, doomedId)).toBe(true);
+    expect(await studentsDal.hardDeleteStudent(ctx, doomedId)).toEqual([]);
 
     // The thread goes with the aluno — it must NOT survive as an orphan with a
     // null studentId, which is what the old `set null` rule produced.
@@ -656,7 +656,7 @@ describe("deleting an aluno removes their WhatsApp history", () => {
       body: "Oi",
     });
 
-    expect(await studentsDal.hardDeleteStudent(ctx, studentId)).toBe(true);
+    expect(await studentsDal.hardDeleteStudent(ctx, studentId)).toEqual([]);
 
     const rows = await db
       .select({ phone: schema.whatsappConversation.phone })

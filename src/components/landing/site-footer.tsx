@@ -5,6 +5,7 @@ import { Logo } from "@/components/brand/logo";
 const footerLinks = [
   { label: "Termos de Uso", href: "/terms" },
   { label: "Privacidade", href: "/privacy" },
+  { label: "DPA", href: "/dpa" },
   { label: "Contato", href: "/contact" },
 ];
 

@@ -13,6 +13,7 @@ export const NOTIFICATION_TYPES = [
   "checkin_submitted",
   "whatsapp_received",
   "student_checkin_inactive",
+  "data_deletion_requested",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -50,12 +51,18 @@ export type StudentCheckinInactiveData = {
   daysSinceLastCheckin: number;
 };
 
+export type DataDeletionRequestedData = {
+  studentId: string;
+  studentName: string;
+};
+
 /** The payload union (keyed by the row's `type`). */
 export type NotificationData =
   | AnamnesisCompletedData
   | CheckinSubmittedData
   | WhatsappReceivedData
-  | StudentCheckinInactiveData;
+  | StudentCheckinInactiveData
+  | DataDeletionRequestedData;
 
 /** A notification row as the bell reads it, plus this coach's read flag. */
 export type NotificationDto = {
@@ -88,6 +95,8 @@ export function notificationTitle(n: {
       const d = n.data as StudentCheckinInactiveData;
       return `${d.studentName} sumiu — sem check-in há ${d.daysSinceLastCheckin} dias`;
     }
+    case "data_deletion_requested":
+      return `${(n.data as DataDeletionRequestedData).studentName} pediu a exclusão dos dados`;
     default:
       return "Nova notificação";
   }
@@ -107,6 +116,8 @@ export function notificationHref(n: {
       return "/coach/whatsapp";
     case "student_checkin_inactive":
       return `/coach/students/${(n.data as StudentCheckinInactiveData).studentId}`;
+    case "data_deletion_requested":
+      return `/coach/students/${(n.data as DataDeletionRequestedData).studentId}`;
     default:
       return "/coach";
   }

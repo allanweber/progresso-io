@@ -5,7 +5,7 @@ import {
   checkinSubmitSchema,
   type CheckinListDto,
 } from "@/lib/student-checkins";
-import { studentCheckins } from "@/server/dal";
+import { studentCheckins, studentPrivacy } from "@/server/dal";
 import { apiError, notFound, validationError } from "@/server/api";
 import { withStudent } from "@/server/guard";
 import { putCheckinPhoto, validateCheckinPhoto } from "@/server/r2";
@@ -42,6 +42,15 @@ export const POST = withStudent(
     }
 
     // Text fields (weight + optional note).
+    const privacy = await studentPrivacy.getMyPrivacy(ctx);
+    if (!privacy) return notFound("Aluno não encontrado.");
+    if (!privacy.photoConsentAt) {
+      return apiError(
+        "Autorize o uso das suas fotos antes de enviar o check-in.",
+        403,
+      );
+    }
+
     const parsed = checkinSubmitSchema.safeParse({
       weightKg: form.get("weightKg"),
       // A missing/absent note is optional — coerce to "" so the string schema

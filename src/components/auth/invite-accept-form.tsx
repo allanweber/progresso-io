@@ -224,6 +224,17 @@ export function InviteAcceptForm({
             >
               {accept.isPending ? "Ativando…" : "Ativar acesso"}
             </Button>
+            <p className="text-center text-label text-muted-foreground">
+              Ao ativar, você concorda com os{" "}
+              <Link href="/terms" target="_blank" className="text-primary underline">
+                Termos de Uso
+              </Link>{" "}
+              e com a{" "}
+              <Link href="/privacy" target="_blank" className="text-primary underline">
+                Política de Privacidade
+              </Link>
+              . O uso das fotos tem uma autorização separada, no portal.
+            </p>
           </form>
         </div>
       )}

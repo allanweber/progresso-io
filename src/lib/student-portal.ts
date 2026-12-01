@@ -6,6 +6,7 @@
  */
 
 import type { FeedbackFrequency, Weekday } from "@/db/schema";
+import { z } from "@/lib/validation";
 import type {
   StudentDietHistoryDto,
   StudentDietPublishedDto,
@@ -38,6 +39,15 @@ export type AlunoProfileDto = {
   /** The clinic's preferred check-in weekday. */
   feedbackPreferredDay: Weekday;
 };
+
+export type StudentPrivacyDto = {
+  photoConsentAt: string | null;
+  deletionRequestedAt: string | null;
+};
+
+export const photoConsentSchema = z.object({
+  photoConsent: z.boolean({ error: "Informe se você autoriza as fotos." }),
+});
 
 /**
  * Everything the Dieta tab needs, from the aluno's side: the active published

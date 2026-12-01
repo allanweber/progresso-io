@@ -352,6 +352,14 @@ export async function deleteCheckinPhoto(key: string): Promise<boolean> {
   }
 }
 
+export async function deleteCheckinPhotos(keys: string[]): Promise<string[]> {
+  const missed: string[] = [];
+  for (const key of keys) {
+    if (!(await deleteCheckinPhoto(key))) missed.push(key);
+  }
+  return missed;
+}
+
 /**
  * A small labeled SVG placeholder (theme-neutral), used when a photo's bytes
  * aren't available — e.g. seeded demo check-ins whose keys point at no file.

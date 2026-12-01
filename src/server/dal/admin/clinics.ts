@@ -130,13 +130,18 @@ export async function getClinicAdminRow(
 export async function hardDeleteClinic(
   db: DB,
   clinicId: string,
-): Promise<{ deleted: boolean; deletedUsers: number }> {
+): Promise<{ deleted: boolean; deletedUsers: number; photoKeys: string[] }> {
   return db.transaction(async (tx) => {
     const [clinic] = await tx
       .select({ id: schema.clinic.id })
       .from(schema.clinic)
       .where(eq(schema.clinic.id, clinicId));
-    if (!clinic) return { deleted: false, deletedUsers: 0 };
+    if (!clinic) return { deleted: false, deletedUsers: 0, photoKeys: [] };
+
+    const photos = await tx
+      .select({ storageKey: schema.studentCheckinPhoto.storageKey })
+      .from(schema.studentCheckinPhoto)
+      .where(eq(schema.studentCheckinPhoto.clinicId, clinicId));
 
     // The clinic's user accounts (owner + coaches + activated alunos). Captured
     // now because deleting the clinic nulls their `clinic_id`.
@@ -158,7 +163,11 @@ export async function hardDeleteClinic(
       );
     }
 
-    return { deleted: true, deletedUsers: members.length };
+    return {
+      deleted: true,
+      deletedUsers: members.length,
+      photoKeys: photos.map((p) => p.storageKey),
+    };
   });
 }
 
@@ -208,14 +217,31 @@ export async function listAllStudents(
 export async function hardDeleteStudent(
   db: DB,
   studentId: string,
-): Promise<{ deleted: boolean; deletedUser: boolean }> {
+): Promise<{ deleted: boolean; deletedUser: boolean; photoKeys: string[] }> {
   return db.transaction(async (tx) => {
     const [student] = await tx
       .select()
       .from(schema.student)
       .where(eq(schema.student.id, studentId));
-    if (!student) return { deleted: false, deletedUser: false };
+    if (!student) return { deleted: false, deletedUser: false, photoKeys: [] };
 
+    const photos = await tx
+      .select({ storageKey: schema.studentCheckinPhoto.storageKey })
+      .from(schema.studentCheckinPhoto)
+      .innerJoin(
+        schema.studentCheckin,
+        eq(schema.studentCheckin.id, schema.studentCheckinPhoto.checkinId),
+      )
+      .where(eq(schema.studentCheckin.studentId, studentId));
+
+    await tx
+      .delete(schema.notification)
+      .where(
+        and(
+          eq(schema.notification.clinicId, student.clinicId),
+          sql`${schema.notification.data}->>'studentId' = ${studentId}`,
+        ),
+      );
     // The student row first — its invitations cascade away with it.
     await tx.delete(schema.student).where(eq(schema.student.id, studentId));
 
@@ -226,6 +252,10 @@ export async function hardDeleteStudent(
       deletedUser = true;
     }
 
-    return { deleted: true, deletedUser };
+    return {
+      deleted: true,
+      deletedUser,
+      photoKeys: photos.map((p) => p.storageKey),
+    };
   });
 }

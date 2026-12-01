@@ -112,6 +112,6 @@ describe("admin clinics manager", () => {
       h,
       "00000000-0000-0000-0000-000000000000",
     );
-    expect(res).toEqual({ deleted: false, deletedUsers: 0 });
+    expect(res).toEqual({ deleted: false, deletedUsers: 0, photoKeys: [] });
   });
 });
