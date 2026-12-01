@@ -11,7 +11,7 @@ import {
 } from "@/lib/calendar";
 import type { Weekday } from "@/db/schema";
 import { CHECKIN_PERIODO, type TemplateVars } from "@/lib/whatsapp-inbox";
-import { plans, whatsapp } from "@/server/dal";
+import { plans, students, whatsapp } from "@/server/dal";
 import { logger } from "@/server/observability";
 import type { TenantContext } from "@/server/tenant";
 
@@ -41,14 +41,16 @@ import type { TenantContext } from "@/server/tenant";
 async function notifyStudent(
   ctx: TenantContext,
   studentId: string,
-  key: string,
+  key: string | (() => Promise<string>),
   vars: TemplateVars = {},
 ): Promise<void> {
+  let templateKey = typeof key === "string" ? key : null;
   try {
     if (!(await plans.canUseWhatsapp(ctx))) return;
-    await whatsapp.sendTemplateToStudent(ctx, studentId, key, vars);
+    templateKey ??= await (key as () => Promise<string>)();
+    await whatsapp.sendTemplateToStudent(ctx, studentId, templateKey, vars);
   } catch (error) {
-    logger.error("whatsapp.event_notify_failed", { err: error, studentId, key });
+    logger.error("whatsapp.event_notify_failed", { err: error, studentId, key: templateKey });
   }
 }
 
@@ -74,7 +76,10 @@ export function notifyWorkoutPublished(
   ctx: TenantContext,
   studentId: string,
 ): Promise<void> {
-  return notifyStudent(ctx, studentId, "workout_published");
+  return notifyStudent(ctx, studentId, async () => {
+    const student = await students.getStudent(ctx, studentId);
+    return student?.usesOpenGym ? "workout_published_opengym" : "workout_published";
+  });
 }
 
 /** The `Weekday` name for a JS weekday index (Sunday = 0). */

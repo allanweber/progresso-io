@@ -20,9 +20,11 @@ import type {
   MyDietStateDto,
   MyWorkoutStateDto,
 } from "@/lib/student-portal";
+import type { OpenGymExportResponse } from "@/lib/opengym-plan";
 import type { TenantContext } from "@/server/tenant";
 import { hydrateStructure } from "./student-diets";
 import { hydrateStructure as hydrateWorkoutStructure } from "./student-workouts";
+import { exportToOpenGym } from "./workout-hydrate";
 
 /**
  * Aluno-portal DAL. Everything here is read-only and **doubly scoped**: by
@@ -41,9 +43,13 @@ import { hydrateStructure as hydrateWorkoutStructure } from "./student-workouts"
  */
 async function ownStudent(
   ctx: TenantContext,
-): Promise<{ id: string; sex: Sex | null } | null> {
+): Promise<{ id: string; sex: Sex | null; usesOpenGym: boolean } | null> {
   const [row] = await ctx.db
-    .select({ id: schema.student.id, sex: schema.student.sex })
+    .select({
+      id: schema.student.id,
+      sex: schema.student.sex,
+      usesOpenGym: schema.student.usesOpenGym,
+    })
     .from(schema.student)
     .where(
       and(
@@ -280,7 +286,9 @@ export async function getMyWorkoutState(
       ),
     );
 
-  if (workouts.length === 0) return { current: null, history: [] };
+  if (workouts.length === 0) {
+    return { current: null, history: [], usesOpenGym: student.usesOpenGym };
+  }
 
   // Published versions only — drafts are never selected.
   const rows = await ctx.db
@@ -351,7 +359,17 @@ export async function getMyWorkoutState(
       })),
     }));
 
-  return { current, history };
+  return { current, history, usesOpenGym: student.usesOpenGym };
+}
+
+export async function exportMyOpenGymPlan(
+  ctx: TenantContext,
+  now: Date = new Date(),
+): Promise<OpenGymExportResponse | null> {
+  const state = await getMyWorkoutState(ctx);
+  if (!state?.usesOpenGym || !state.current) return null;
+  const { workoutName, notes, cardio, sessions } = state.current;
+  return exportToOpenGym(ctx, { name: workoutName, notes, cardio, sessions }, now);
 }
 
 /**

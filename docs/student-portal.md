@@ -24,6 +24,8 @@ row that belongs to the authenticated user (`students.userId = ctx.userId`).
 - `getMyDietVersion` — one published version's tree, own-student + published only.
 - `getMyWorkoutState` / `getMyWorkoutVersion` — the same, for the active published
   workout (see `docs/student-workouts.md`).
+- `exportMyOpenGymPlan` — the openGym plan of the active workout. It returns
+  `null` if the student does not use openGym or has no published workout.
 
 A user with no linked student (a coach/admin, or an aluno not yet linked) gets
 `null`, which the API turns into a 404.
@@ -38,6 +40,23 @@ DAL, zod on the only param:
 - `GET /api/student/diet/versions/[versionId]` — a published version's tree.
 - `GET /api/student/workout` — the active published workout + read-only history.
 - `GET /api/student/workout/versions/[versionId]` — a published version's tree.
+- `GET /api/student/workout/opengym` — the openGym plan file of the active
+  workout, for an openGym student only. Other students get a 404.
+
+## openGym students
+
+The coach sets the "Usa o openGym" flag on the student profile
+(`student.uses_open_gym`, migration `0001`). The flag has two effects:
+
+1. When the coach publishes a workout, the student gets the
+   `workout_published_opengym` template, not `workout_published`. The message
+   tells the student that the openGym file is in the portal.
+2. The Treino tab of the portal shows a "Baixar para o openGym" button and
+   three short import steps.
+
+The coach can always download the same file with the export button on the
+coach page, and attach it in WhatsApp by hand. Use this for in-person
+students, because they have no portal.
 
 ## UI (`/student`)
 

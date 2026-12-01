@@ -353,6 +353,7 @@ export default function StudentProfilePage() {
               { label: "Objetivo", value: student.goal ?? "—" },
               { label: "Modalidade", value: MODALITY_LABELS[student.modality] },
               { label: "Acesso", value: ACCESS_LABELS[deriveAccess(student)] },
+              { label: "openGym", value: student.usesOpenGym ? "Sim" : "Não" },
               ...metrics.map((m) => ({ label: m.label, value: m.value })),
               { label: "E-mail", value: student.email ?? "—" },
               { label: "WhatsApp", value: formatPhone(student.phone) || "—" },

@@ -50,6 +50,7 @@ type StudentFormValues = {
   sex: Sex | "";
   birthDate: string;
   modality: Modality;
+  usesOpenGym: boolean;
 };
 
 const EMPTY: StudentFormValues = {
@@ -61,6 +62,7 @@ const EMPTY: StudentFormValues = {
   sex: "",
   birthDate: "",
   modality: "online",
+  usesOpenGym: false,
 };
 
 function toValues(student: StudentDto): StudentFormValues {
@@ -76,6 +78,7 @@ function toValues(student: StudentDto): StudentFormValues {
     sex: student.sex ?? "",
     birthDate: student.birthDate ?? "",
     modality: student.modality,
+    usesOpenGym: student.usesOpenGym,
   };
 }
 
@@ -289,6 +292,30 @@ export function StudentForm({
           />
         )}
       </form.Field>
+
+      {mode === "edit" && (
+        <form.Field name="usesOpenGym">
+          {(field) => (
+            <label className="flex items-start gap-3 text-sm">
+              <input
+                id="usesOpenGym"
+                type="checkbox"
+                className="mt-0.5 size-4 accent-primary"
+                checked={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(e) => field.handleChange(e.target.checked)}
+              />
+              <span>
+                <span className="font-medium text-foreground">Usa o openGym</span>
+                <span className="block text-xs text-muted-foreground">
+                  A cada treino publicado, o aluno pode baixar o arquivo do openGym no
+                  portal.
+                </span>
+              </span>
+            </label>
+          )}
+        </form.Field>
+      )}
 
       <div className="flex items-center gap-3 pt-1">
         <Button type="submit" disabled={mutation.isPending}>

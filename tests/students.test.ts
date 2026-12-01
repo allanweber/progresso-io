@@ -26,6 +26,7 @@ describe("studentFormSchema", () => {
     sex: "" as const,
     birthDate: "",
     modality: "in_person",
+    usesOpenGym: false,
   };
 
   it("turns a blank sex and birth date into null, not into an error", () => {

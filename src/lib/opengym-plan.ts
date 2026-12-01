@@ -315,3 +315,15 @@ function translateExercise(
 
   return out;
 }
+
+export function downloadOpenGymPlan(res: OpenGymExportResponse): void {
+  const blob = new Blob([JSON.stringify(res.plan, null, 2)], {
+    type: "application/json",
+  });
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = res.fileName;
+  link.click();
+  URL.revokeObjectURL(href);
+}

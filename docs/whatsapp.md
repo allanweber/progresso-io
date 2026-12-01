@@ -221,6 +221,7 @@ quinzena / do mês"), and `{link}`:
 | `checkin_reminder`  | scheduled reminder on the clinic's preferred day |
 | `diet_published`    | coach publishes a diet version                  |
 | `workout_published` | coach publishes a workout version               |
+| `workout_published_opengym` | the same, for an openGym student (see `docs/student-portal.md`) |
 | `checkin_feedback`  | coach answers a check-in (manual note or feedback) |
 | `welcome_access`    | portal access/invite sent to the student        |
 | `anamnesis_welcome` | student registration — friendly welcome + fill invite |

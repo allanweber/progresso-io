@@ -15,6 +15,11 @@
     "body": "{nome}, publiquei seu treino novo! 💪 Confere lá no portal e bora treinar."
   },
   {
+    "key": "workout_published_opengym",
+    "title": "Novo treino publicado (openGym)",
+    "body": "{nome}, publiquei seu treino novo! 💪 Confere lá no portal e bora treinar. O arquivo do openGym também está no portal: é só baixar e importar no app."
+  },
+  {
     "key": "checkin_feedback",
     "title": "Retorno do check-in",
     "body": "{nome}, respondi o seu check-in! 📝 Veja meu retorno no portal: {link}"
