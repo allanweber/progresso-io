@@ -22,6 +22,7 @@ export type StudentInput = {
   sex?: Sex | null;
   birthDate?: string | null;
   modality?: Modality;
+  usesOpenGym?: boolean;
   status?: StudentStatus;
   coachId?: string | null;
 };
@@ -493,6 +494,7 @@ export async function createStudent(
       sex: input.sex ?? null,
       birthDate: input.birthDate ?? null,
       modality: input.modality ?? "online",
+      usesOpenGym: input.usesOpenGym ?? false,
       status: input.status ?? "active",
       coachId: input.coachId ?? null,
     })
@@ -518,6 +520,7 @@ export async function updateStudent(
   if (input.sex !== undefined) patch.sex = input.sex;
   if (input.birthDate !== undefined) patch.birthDate = input.birthDate;
   if (input.modality !== undefined) patch.modality = input.modality;
+  if (input.usesOpenGym !== undefined) patch.usesOpenGym = input.usesOpenGym;
   if (input.status !== undefined) patch.status = input.status;
   if (input.coachId !== undefined) patch.coachId = input.coachId;
 

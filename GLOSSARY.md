@@ -36,6 +36,10 @@ _Avoid_: Private exercise
 The shareable plan file of the external openGym app; a workout exports to one, each session becoming one of its routines.
 _Avoid_: Plan (unqualified)
 
+**openGym student**:
+An aluno who uses the openGym app. When the coach publishes a new workout for this aluno, the aluno can also get it as an openGym plan.
+_Avoid_: openGym user
+
 **Catalog id**:
 The permanent number of an exercise in the source catalogue. It is the `code` of a base exercise, so the openGym plan uses the same id for the same exercise.
 _Avoid_: ExerciseDB id

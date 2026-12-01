@@ -8,6 +8,13 @@
       "when": 1795676914891,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796050756830,
+      "tag": "0001_student-uses-opengym",
+      "breakpoints": true
     }
   ]
 }

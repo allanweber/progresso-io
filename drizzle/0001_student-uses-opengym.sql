@@ -1,0 +1,1 @@
+ALTER TABLE "student" ADD COLUMN "uses_open_gym" boolean DEFAULT false NOT NULL;

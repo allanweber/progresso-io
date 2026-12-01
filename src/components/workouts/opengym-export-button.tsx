@@ -15,7 +15,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiFetch } from "@/lib/api-client";
-import type { OpenGymExportResponse, OpenGymExportSummary } from "@/lib/opengym-plan";
+import {
+  downloadOpenGymPlan,
+  type OpenGymExportResponse,
+  type OpenGymExportSummary,
+} from "@/lib/opengym-plan";
 
 export function OpenGymExportButton({
   url,
@@ -30,15 +34,7 @@ export function OpenGymExportButton({
   const exportMutation = useMutation({
     mutationFn: () => apiFetch<OpenGymExportResponse>(url),
     onSuccess: (res) => {
-      const blob = new Blob([JSON.stringify(res.plan, null, 2)], {
-        type: "application/json",
-      });
-      const href = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = href;
-      link.download = res.fileName;
-      link.click();
-      URL.revokeObjectURL(href);
+      downloadOpenGymPlan(res);
       setSummary(res.summary);
     },
     onError: (error) => setFailure(error.message),

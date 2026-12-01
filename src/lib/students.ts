@@ -152,6 +152,7 @@ export type StudentDto = {
   birthDate: string | null;
   status: StudentStatus;
   modality: Modality;
+  usesOpenGym: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -300,7 +301,12 @@ export function acceptsAbsentProfile<T extends z.ZodType>(schema: T) {
   return z.preprocess((raw) => {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
     const body = raw as Record<string, unknown>;
-    return { ...body, sex: body.sex ?? "", birthDate: body.birthDate ?? "" };
+    return {
+      ...body,
+      sex: body.sex ?? "",
+      birthDate: body.birthDate ?? "",
+      usesOpenGym: body.usesOpenGym ?? false,
+    };
   }, schema);
 }
 
@@ -309,7 +315,9 @@ export function acceptsAbsentProfile<T extends z.ZodType>(schema: T) {
  * WhatsApp/e-mail requirement — free clinics pass false.
  */
 export function makeStudentFormSchema(requireContact = true) {
-  return studentBaseObject.superRefine(requireOnlineContact(requireContact));
+  return studentBaseObject
+    .extend({ usesOpenGym: z.boolean() })
+    .superRefine(requireOnlineContact(requireContact));
 }
 export const studentFormSchema = makeStudentFormSchema(true);
 

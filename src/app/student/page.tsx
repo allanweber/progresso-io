@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock,
   Dumbbell,
+  FileDown,
   LineChart,
   ListChecks,
   LogOut,
@@ -50,6 +51,7 @@ import type {
 } from "@/lib/student-diets";
 import type { StudentWorkoutVersionDto } from "@/lib/student-workouts";
 import type { WorkoutExerciseDto } from "@/lib/workouts";
+import { downloadOpenGymPlan, type OpenGymExportResponse } from "@/lib/opengym-plan";
 import type {
   AlunoProfileDto,
   MyDietStateDto,
@@ -1369,6 +1371,10 @@ function WorkoutTab() {
     queryKey: ["student", "workout"],
     queryFn: () => apiFetch<MyWorkoutStateDto>("/api/student/workout"),
   });
+  const openGymDownload = useMutation({
+    mutationFn: () => apiFetch<OpenGymExportResponse>("/api/student/workout/opengym"),
+    onSuccess: downloadOpenGymPlan,
+  });
 
   if (state.isPending) {
     return <p className="mt-8 text-body text-muted-foreground">Carregando…</p>;
@@ -1381,7 +1387,7 @@ function WorkoutTab() {
     );
   }
 
-  const { current, history } = state.data;
+  const { current, history, usesOpenGym } = state.data;
 
   const historyRows = history
     .flatMap((w) =>
@@ -1438,6 +1444,35 @@ function WorkoutTab() {
               v{current.version} vigente
             </Badge>
           </div>
+
+          {usesOpenGym && (
+            <section className="mb-4 rounded-xl bg-card p-4 shadow-rest">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-heading text-subtitle font-semibold">
+                  Treino no openGym
+                </h2>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openGymDownload.mutate()}
+                  disabled={openGymDownload.isPending}
+                >
+                  <FileDown className="size-4" />
+                  {openGymDownload.isPending ? "Baixando…" : "Baixar para o openGym"}
+                </Button>
+              </div>
+              <ol className="mt-3 list-decimal space-y-1 pl-5 text-body-dense text-muted-foreground">
+                <li>Baixe o arquivo do treino.</li>
+                <li>No openGym, abra a importação de plano.</li>
+                <li>Escolha o arquivo baixado.</li>
+              </ol>
+              {openGymDownload.isError && (
+                <p className="mt-2 text-body-dense text-destructive">
+                  Não foi possível baixar o arquivo. Tente novamente.
+                </p>
+              )}
+            </section>
+          )}
 
           <WorkoutSessionsView
             sessions={current.sessions}

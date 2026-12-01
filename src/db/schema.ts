@@ -385,6 +385,7 @@ export const student = pgTable(
     birthDate: date("birth_date", { mode: "string" }),
     status: text("status").$type<StudentStatus>().default("active").notNull(),
     modality: text("modality").$type<Modality>().default("online").notNull(),
+    usesOpenGym: boolean("uses_open_gym").default(false).notNull(),
     ...timestamps,
   },
   (t) => [

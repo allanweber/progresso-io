@@ -58,4 +58,5 @@ export type MyDietStateDto = {
 export type MyWorkoutStateDto = {
   current: StudentWorkoutPublishedDto | null;
   history: StudentWorkoutHistoryDto[];
+  usesOpenGym: boolean;
 };
