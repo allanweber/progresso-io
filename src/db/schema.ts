@@ -386,6 +386,8 @@ export const student = pgTable(
     status: text("status").$type<StudentStatus>().default("active").notNull(),
     modality: text("modality").$type<Modality>().default("online").notNull(),
     usesOpenGym: boolean("uses_open_gym").default(false).notNull(),
+    photoConsentAt: timestamp("photo_consent_at"),
+    deletionRequestedAt: timestamp("deletion_requested_at"),
     ...timestamps,
   },
   (t) => [

@@ -5,6 +5,7 @@ import { admin } from "@/server/dal";
 import { isUuid, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withAdmin } from "@/server/guard";
+import { deleteCheckinPhotos } from "@/server/r2";
 
 /**
  * Hard-delete a student. Unlike the coach's DELETE (which soft-archives), this
@@ -27,7 +28,12 @@ export const DELETE = withAdmin<Params>(
     logger.warn("student.hard_deleted", {
       studentId: id,
       deletedUser: result.deletedUser,
+      photos: result.photoKeys.length,
     });
+    const missed = await deleteCheckinPhotos(result.photoKeys);
+    if (missed.length > 0) {
+      logger.warn("student.photo_delete_missed", { studentId: id, missed: missed.length });
+    }
     return NextResponse.json({ ok: true, deletedUser: result.deletedUser });
   },
 );

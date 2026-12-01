@@ -5,7 +5,7 @@ import {
   checkinSubmitSchema,
   type CheckinListDto,
 } from "@/lib/student-checkins";
-import { studentCheckins } from "@/server/dal";
+import { studentCheckins, studentPrivacy } from "@/server/dal";
 import { apiError, notFound, validationError } from "@/server/api";
 import { withStudent } from "@/server/guard";
 import { putCheckinPhoto, validateCheckinPhoto } from "@/server/r2";
@@ -50,9 +50,22 @@ export const POST = withStudent(
     });
     if (!parsed.success) return validationError(parsed.error);
 
+    const privacy = await studentPrivacy.getMyPrivacy(ctx);
+    if (!privacy) return notFound("Aluno não encontrado.");
+    const sentPhotos = CHECKIN_POSE_VALUES.some((pose) => {
+      const file = form.get(pose);
+      return file instanceof File && file.size > 0;
+    });
+    if (!privacy.photoConsentAt && sentPhotos) {
+      return apiError(
+        "Autorize o uso das suas fotos antes de enviar fotos no check-in.",
+        403,
+      );
+    }
+
     // All four poses are required; each must be a valid, small (compressed) image.
     const photos: { pose: (typeof CHECKIN_POSE_VALUES)[number]; file: File }[] = [];
-    for (const pose of CHECKIN_POSE_VALUES) {
+    for (const pose of privacy.photoConsentAt ? CHECKIN_POSE_VALUES : []) {
       const file = form.get(pose);
       if (!(file instanceof File) || file.size === 0) {
         return apiError("Envie as 4 fotos (frente, costas, lado esquerdo e lado direito).", 422);

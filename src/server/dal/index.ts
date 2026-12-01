@@ -30,6 +30,7 @@ export * as studentCheckins from "./student-checkins";
 export * as studentDiets from "./student-diets";
 export * as studentNotes from "./student-notes";
 export * as studentPortal from "./student-portal";
+export * as studentPrivacy from "./student-privacy";
 export * as students from "./students";
 export * as studentWorkouts from "./student-workouts";
 export * as whatsapp from "./whatsapp";

@@ -15,6 +15,7 @@ import {
   ListChecks,
   LogOut,
   MessageCircle,
+  ShieldCheck,
   Repeat,
   TrendingDown,
   TrendingUp,
@@ -36,6 +37,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -56,6 +58,7 @@ import type {
   AlunoProfileDto,
   MyDietStateDto,
   MyWorkoutStateDto,
+  StudentPrivacyDto,
 } from "@/lib/student-portal";
 import { Field } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
@@ -181,11 +184,42 @@ export default function StudentPortalPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [signingOut, setSigningOut] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [confirmDeletion, setConfirmDeletion] = useState(false);
 
   const profile = useQuery({
     queryKey: ["student", "profile"],
     queryFn: () => apiFetch<AlunoProfileDto>("/api/student/profile"),
   });
+  const privacy = useQuery({
+    queryKey: ["student", "privacy"],
+    queryFn: () => apiFetch<StudentPrivacyDto>("/api/student/privacy"),
+    enabled: privacyOpen,
+  });
+  const photoConsent = useMutation({
+    mutationFn: (consent: boolean) =>
+      apiFetch<StudentPrivacyDto>("/api/student/privacy/photo-consent", {
+        method: "PUT",
+        body: JSON.stringify({ photoConsent: consent }),
+      }),
+    onSuccess: (data) => queryClient.setQueryData(["student", "privacy"], data),
+  });
+  const deletionRequest = useMutation({
+    mutationFn: () =>
+      apiFetch<StudentPrivacyDto>("/api/student/privacy/deletion-request", {
+        method: "POST",
+      }),
+    onSuccess: (data) => {
+      setConfirmDeletion(false);
+      queryClient.setQueryData(["student", "privacy"], data);
+    },
+  });
+  const privacyError =
+    photoConsent.error instanceof ApiError
+      ? photoConsent.error.message
+      : deletionRequest.error instanceof ApiError
+        ? deletionRequest.error.message
+        : undefined;
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -239,6 +273,14 @@ export default function StudentPortalPage() {
         <Button
           variant="ghost"
           size="sm"
+          onClick={() => setPrivacyOpen(true)}
+          aria-label="Privacidade"
+        >
+          <ShieldCheck className="size-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={handleSignOut}
           disabled={signingOut}
           aria-label="Sair"
@@ -270,6 +312,15 @@ export default function StudentPortalPage() {
           </span>
         ) : null}
         <ThemeToggle className="border-white/30 text-white hover:bg-white/20" />
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setPrivacyOpen(true)}
+          aria-label="Privacidade"
+          className="shrink-0 text-white hover:bg-white/20 hover:text-white"
+        >
+          <ShieldCheck className="size-5" />
+        </Button>
         <Button
           variant="ghost"
           size="icon"
@@ -365,6 +416,121 @@ export default function StudentPortalPage() {
           );
         })}
       </nav>
+      <Dialog
+        open={privacyOpen}
+        onOpenChange={(open) => {
+          setPrivacyOpen(open);
+          if (!open) setConfirmDeletion(false);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Privacidade e seus dados</DialogTitle>
+          </DialogHeader>
+          {privacy.isPending ? (
+            <p className="text-body text-muted-foreground">Carregando…</p>
+          ) : privacy.isError ? (
+            <p className="text-body text-destructive">
+              Não foi possível carregar suas preferências. Tente novamente.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-5">
+              <p className="text-body-dense text-muted-foreground">
+                {p?.clinicName ?? "Sua clínica"} é a responsável pelos seus
+                dados. O Progresso guarda os dados em nome dela. Veja a{" "}
+                <Link href="/privacy" target="_blank" className="text-primary underline">
+                  Política de Privacidade
+                </Link>
+                .
+              </p>
+
+              <section className="space-y-2">
+                <h3 className="text-subtitle font-semibold">Fotos de evolução</h3>
+                {privacy.data.photoConsentAt ? (
+                  <>
+                    <p className="text-body-dense text-muted-foreground">
+                      Você autorizou as fotos em{" "}
+                      {formatDate(privacy.data.photoConsentAt)}. Só
+                      os coaches da sua clínica veem as fotos.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={photoConsent.isPending}
+                      onClick={() => photoConsent.mutate(false)}
+                    >
+                      Revogar autorização
+                    </Button>
+                    <p className="text-label text-muted-foreground">
+                      Se você revogar, você envia os check-ins sem fotos. As fotos
+                      já enviadas ficam até você pedir a exclusão dos dados.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-body-dense text-muted-foreground">
+                    Você não autorizou o uso de fotos. Autorize na aba Check-in
+                    antes de enviar fotos.
+                  </p>
+                )}
+              </section>
+
+              <section className="space-y-2">
+                <h3 className="text-subtitle font-semibold">Excluir meus dados</h3>
+                {privacy.data.deletionRequestedAt ? (
+                  <p className="text-body-dense text-muted-foreground">
+                    Você pediu a exclusão em{" "}
+                    {formatDate(privacy.data.deletionRequestedAt)}.
+                    Seu coach recebeu o pedido e vai excluir seus dados, fotos
+                    incluídas.
+                  </p>
+                ) : confirmDeletion ? (
+                  <>
+                    <p className="text-body-dense text-muted-foreground">
+                      Seu coach vai excluir todos os seus dados: anamnese,
+                      check-ins, fotos, dietas, treinos e seu acesso ao portal.
+                      Depois da exclusão, não é possível recuperar os dados.
+                    </p>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setConfirmDeletion(false)}
+                      >
+                        Cancelar
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={deletionRequest.isPending}
+                        onClick={() => deletionRequest.mutate()}
+                      >
+                        {deletionRequest.isPending
+                          ? "Enviando…"
+                          : "Confirmar pedido de exclusão"}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => setConfirmDeletion(true)}
+                  >
+                    Pedir a exclusão dos meus dados
+                  </Button>
+                )}
+              </section>
+
+              {privacyError ? (
+                <div className="rounded-[10px] bg-destructive/10 px-4 py-3 text-body-dense font-medium text-destructive">
+                  {privacyError}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -379,6 +545,25 @@ function CheckinTab() {
     queryKey: ["student", "profile"],
     queryFn: () => apiFetch<AlunoProfileDto>("/api/student/profile"),
   });
+  const privacy = useQuery({
+    queryKey: ["student", "privacy"],
+    queryFn: () => apiFetch<StudentPrivacyDto>("/api/student/privacy"),
+  });
+  const consent = useMutation({
+    mutationFn: () =>
+      apiFetch<StudentPrivacyDto>("/api/student/privacy/photo-consent", {
+        method: "PUT",
+        body: JSON.stringify({ photoConsent: true }),
+      }),
+    onSuccess: (data) => queryClient.setQueryData(["student", "privacy"], data),
+  });
+  const consentForm = useForm({
+    defaultValues: { accepted: false },
+    onSubmit: ({ value }) => {
+      if (value.accepted) consent.mutate();
+    },
+  });
+  const hasConsent = Boolean(privacy.data?.photoConsentAt);
   const { photos, pick: pickPhoto, remove: removePhoto, reset: resetPhotos } =
     usePhotoSlots();
   const [progress, setProgress] = useState(0);
@@ -400,8 +585,10 @@ function CheckinTab() {
       const fd = new FormData();
       fd.set("weightKg", value.weightKg);
       if (value.note) fd.set("note", value.note);
-      if (!CHECKIN_POSE_VALUES.every((p) => photos[p])) return; // guarded
-      appendPhotos(fd, photos);
+      if (hasConsent) {
+        if (!CHECKIN_POSE_VALUES.every((p) => photos[p])) return;
+        appendPhotos(fd, photos);
+      }
       setProgress(0);
       try {
         await mutation.mutateAsync(fd);
@@ -441,7 +628,9 @@ function CheckinTab() {
               Check-in enviado ao seu coach 💪
             </div>
             <p className="mt-1 text-body text-muted-foreground">
-              Ele já pode ver seu peso, seu relato e suas fotos.
+              {hasConsent
+                ? "Ele já pode ver seu peso, seu relato e suas fotos."
+                : "Ele já pode ver seu peso e seu relato."}
             </p>
           </div>
           <Button variant="outline" onClick={reset}>
@@ -517,7 +706,9 @@ function CheckinTab() {
           <div className="flex items-baseline justify-between gap-2">
             <Label>Fotos</Label>
             <span className="text-label text-muted-foreground">
-              As 4 poses são obrigatórias
+              {hasConsent
+                ? "As 4 poses são obrigatórias"
+                : "Opcional, com a sua autorização"}
             </span>
           </div>
 
@@ -538,6 +729,60 @@ function CheckinTab() {
             </ol>
           </details>
 
+          {privacy.isPending ? (
+            <p className="text-body-dense text-muted-foreground">Carregando…</p>
+          ) : !hasConsent ? (
+            <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-4">
+              <p className="text-body-dense font-semibold text-foreground">
+                Autorização para as fotos
+              </p>
+              <p className="text-body-dense text-muted-foreground">
+                As fotos mostram o seu corpo e são dados sensíveis. Só os
+                coaches de {profile.data?.clinicName ?? "sua clínica"} podem ver
+                as fotos. As fotos não têm link público. Você pode revogar esta
+                autorização e pedir a exclusão das fotos no menu Privacidade.
+              </p>
+              <p className="text-body-dense text-muted-foreground">
+                A autorização é opcional. Sem ela, você envia o check-in sem
+                fotos.
+              </p>
+              <consentForm.Field name="accepted">
+                {(field) => (
+                  <label
+                    htmlFor="photoConsent"
+                    className="flex cursor-pointer items-start gap-2 text-body-dense text-foreground"
+                  >
+                    <input
+                      id="photoConsent"
+                      type="checkbox"
+                      checked={field.state.value}
+                      onChange={(e) => field.handleChange(e.target.checked)}
+                      className="mt-0.5 size-4 shrink-0 accent-primary"
+                    />
+                    Autorizo o envio e o armazenamento das minhas fotos de
+                    evolução para o acompanhamento com meu coach.
+                  </label>
+                )}
+              </consentForm.Field>
+              {consent.error instanceof ApiError ? (
+                <p className="text-body-dense font-medium text-destructive">
+                  {consent.error.message}
+                </p>
+              ) : null}
+              <consentForm.Subscribe selector={(s) => s.values.accepted}>
+                {(accepted) => (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!accepted || consent.isPending}
+                    onClick={() => consentForm.handleSubmit()}
+                  >
+                    {consent.isPending ? "Salvando…" : "Confirmar autorização"}
+                  </Button>
+                )}
+              </consentForm.Subscribe>
+            </div>
+          ) : (
           <div className="grid grid-cols-2 gap-2.5">
             {CHECKIN_POSE_VALUES.map((pose) => (
               <PhotoUploadSlot
@@ -550,6 +795,7 @@ function CheckinTab() {
               />
             ))}
           </div>
+          )}
         </div>
 
         {banner ? (
@@ -588,7 +834,9 @@ function CheckinTab() {
                 type="submit"
                 size="lg"
                 className="w-full"
-                disabled={!canSubmit || !allPhotos}
+                disabled={
+                  !canSubmit || privacy.isPending || (hasConsent && !allPhotos)
+                }
               >
                 {anyCompressing ? "Processando fotos…" : "Enviar check-in"}
               </Button>
