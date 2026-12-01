@@ -462,8 +462,8 @@ export default function StudentPortalPage() {
                       Revogar autorização
                     </Button>
                     <p className="text-label text-muted-foreground">
-                      Se você revogar, não poderá enviar novas fotos. As fotos já
-                      enviadas ficam até você pedir a exclusão dos dados.
+                      Se você revogar, você envia os check-ins sem fotos. As fotos
+                      já enviadas ficam até você pedir a exclusão dos dados.
                     </p>
                   </>
                 ) : (
@@ -585,8 +585,10 @@ function CheckinTab() {
       const fd = new FormData();
       fd.set("weightKg", value.weightKg);
       if (value.note) fd.set("note", value.note);
-      if (!CHECKIN_POSE_VALUES.every((p) => photos[p])) return; // guarded
-      appendPhotos(fd, photos);
+      if (hasConsent) {
+        if (!CHECKIN_POSE_VALUES.every((p) => photos[p])) return;
+        appendPhotos(fd, photos);
+      }
       setProgress(0);
       try {
         await mutation.mutateAsync(fd);
@@ -626,7 +628,9 @@ function CheckinTab() {
               Check-in enviado ao seu coach 💪
             </div>
             <p className="mt-1 text-body text-muted-foreground">
-              Ele já pode ver seu peso, seu relato e suas fotos.
+              {hasConsent
+                ? "Ele já pode ver seu peso, seu relato e suas fotos."
+                : "Ele já pode ver seu peso e seu relato."}
             </p>
           </div>
           <Button variant="outline" onClick={reset}>
@@ -702,7 +706,9 @@ function CheckinTab() {
           <div className="flex items-baseline justify-between gap-2">
             <Label>Fotos</Label>
             <span className="text-label text-muted-foreground">
-              As 4 poses são obrigatórias
+              {hasConsent
+                ? "As 4 poses são obrigatórias"
+                : "Opcional, com a sua autorização"}
             </span>
           </div>
 
@@ -735,6 +741,10 @@ function CheckinTab() {
                 coaches de {profile.data?.clinicName ?? "sua clínica"} podem ver
                 as fotos. As fotos não têm link público. Você pode revogar esta
                 autorização e pedir a exclusão das fotos no menu Privacidade.
+              </p>
+              <p className="text-body-dense text-muted-foreground">
+                A autorização é opcional. Sem ela, você envia o check-in sem
+                fotos.
               </p>
               <consentForm.Field name="accepted">
                 {(field) => (
@@ -824,7 +834,9 @@ function CheckinTab() {
                 type="submit"
                 size="lg"
                 className="w-full"
-                disabled={!canSubmit || !allPhotos || !hasConsent}
+                disabled={
+                  !canSubmit || privacy.isPending || (hasConsent && !allPhotos)
+                }
               >
                 {anyCompressing ? "Processando fotos…" : "Enviar check-in"}
               </Button>

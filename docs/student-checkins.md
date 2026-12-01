@@ -66,8 +66,10 @@ never public.
   still a later feature.
 - **Consent** (`student.photo_consent_at`): the portal shows a separate
   checkbox before the first photo upload. The terms do not include this
-  consent. `POST /api/student/checkin` refuses the check-in with a 403 if the
-  student has no photo consent. All coaches of the clinic can see the photos.
+  consent, and the consent is optional. Without the consent, the student sends
+  the check-in without photos, and `POST /api/student/checkin` refuses photos
+  with a 403. With the consent, the four poses are required. All coaches of the
+  clinic can see the photos.
 - **Deletion**: a hard delete of a student (coach or admin) or of a clinic
   (admin) returns the storage keys of the photos. The route then deletes the
   bytes with `deleteCheckinPhotos`. The delete also removes the notifications

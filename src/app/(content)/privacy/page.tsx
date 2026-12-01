@@ -32,7 +32,7 @@ const sections: { title: string; paragraphs: string[]; items?: string[] }[] = [
     paragraphs: [
       "Os dados de saúde e as fotos são dados pessoais sensíveis pela LGPD (art. 11). O coach ou a clínica usa esses dados somente para o seu acompanhamento físico e nutricional.",
       "As fotos precisam de uma autorização separada e explícita. O portal pede essa autorização antes do primeiro envio de fotos. A aceitação destes termos não inclui a autorização das fotos.",
-      "Você pode revogar a autorização das fotos a qualquer momento, no menu Privacidade do portal. Depois da revogação, você não pode enviar novas fotos.",
+      "A autorização das fotos é opcional. Sem ela, você envia os check-ins sem fotos. Você pode revogar a autorização a qualquer momento, no menu Privacidade do portal.",
     ],
   },
   {
