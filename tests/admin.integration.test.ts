@@ -114,7 +114,7 @@ describe("admin: hard delete", () => {
     await invitations.createInvitation(ctxA, student.id);
 
     const result = await admin.hardDeleteStudent(db as unknown as DB, student.id);
-    expect(result).toEqual({ deleted: true, deletedUser: false });
+    expect(result).toEqual({ deleted: true, deletedUser: false, photoKeys: [] });
 
     // Gone from students…
     const rows = await db
@@ -146,7 +146,7 @@ describe("admin: hard delete", () => {
     ).toBeGreaterThan(0);
 
     const result = await admin.hardDeleteStudent(db as unknown as DB, student.id);
-    expect(result).toEqual({ deleted: true, deletedUser: true });
+    expect(result).toEqual({ deleted: true, deletedUser: true, photoKeys: [] });
 
     expect(
       await db.select().from(schema.user).where(eq(schema.user.id, userId)),
@@ -164,6 +164,6 @@ describe("admin: hard delete", () => {
       db as unknown as DB,
       "00000000-0000-0000-0000-000000000000",
     );
-    expect(result).toEqual({ deleted: false, deletedUser: false });
+    expect(result).toEqual({ deleted: false, deletedUser: false, photoKeys: [] });
   });
 });

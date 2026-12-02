@@ -142,7 +142,7 @@ describe("student archive capability + hard delete", () => {
       firstName: "Del",
       lastName: "Eter",
     });
-    expect(await studentsDal.hardDeleteStudent(ctx, s.id)).toBe(true);
+    expect(await studentsDal.hardDeleteStudent(ctx, s.id)).toEqual([]);
 
     const rows = await h
       .select()
@@ -151,6 +151,6 @@ describe("student archive capability + hard delete", () => {
     expect(rows).toHaveLength(0);
 
     // Already gone (and never in another clinic) → false, not a throw.
-    expect(await studentsDal.hardDeleteStudent(ctx, s.id)).toBe(false);
+    expect(await studentsDal.hardDeleteStudent(ctx, s.id)).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ import { admin, billing } from "@/server/dal";
 import { isUuid, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withAdmin } from "@/server/guard";
+import { deleteCheckinPhotos } from "@/server/r2";
 
 /** Maps the DAL limits row into the client DTO (adds the plan display name). */
 function toLimitsDto(
@@ -86,7 +87,12 @@ export const DELETE = withAdmin<Params>(
       clinicId: id,
       deletedUsers: result.deletedUsers,
       by: session.user.id,
+      photos: result.photoKeys.length,
     });
+    const missed = await deleteCheckinPhotos(result.photoKeys);
+    if (missed.length > 0) {
+      logger.warn("clinic.photo_delete_missed", { clinicId: id, missed: missed.length });
+    }
     return NextResponse.json({ ok: true, deletedUsers: result.deletedUsers });
   },
 );

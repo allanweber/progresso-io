@@ -42,6 +42,22 @@ DAL, zod on the only param:
 - `GET /api/student/workout/versions/[versionId]` — a published version's tree.
 - `GET /api/student/workout/opengym` — the openGym plan file of the active
   workout, for an openGym student only. Other students get a 404.
+- `GET /api/student/privacy` — the photo consent date and the deletion
+  request date of the student.
+- `PUT /api/student/privacy/photo-consent` — `{ photoConsent: boolean }`.
+  `true` records the consent with the current time. `false` revokes it.
+- `POST /api/student/privacy/deletion-request` — records the deletion request
+  one time and sends a `data_deletion_requested` notification to the clinic.
+
+## Privacy
+
+The Privacidade button in the portal header opens a dialog. In this dialog,
+the student can revoke the photo consent and ask for the deletion of the data.
+The student asks the coach. The coach does the deletion, because the clinic is
+the controller of the data and Progresso is the processor.
+
+When a student asks for the deletion, the student profile of the coach shows a
+banner and the Excluir button, on all plans.
 
 ## openGym students
 

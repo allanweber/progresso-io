@@ -154,6 +154,8 @@ export type StudentDto = {
   status: StudentStatus;
   modality: Modality;
   usesOpenGym: boolean;
+  photoConsentAt: string | null;
+  deletionRequestedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };

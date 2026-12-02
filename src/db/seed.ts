@@ -770,6 +770,7 @@ async function seed() {
         goal: "Hipertrofia",
         status: "active",
         modality: "online",
+        photoConsentAt: new Date(),
       })
       .returning({ id: schema.student.id });
     studentId = row.id;

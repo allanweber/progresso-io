@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
 import { type Database, schema } from "@/db";
 import type { Modality, Sex, Student, StudentStatus } from "@/db/schema";
@@ -634,7 +634,7 @@ export async function archiveStudent(
 export async function hardDeleteStudent(
   ctx: TenantContext,
   id: string,
-): Promise<boolean> {
+): Promise<string[] | null> {
   return ctx.db.transaction(async (tx) => {
     const [student] = await tx
       .select({ id: schema.student.id, userId: schema.student.userId })
@@ -645,13 +645,35 @@ export async function hardDeleteStudent(
           eq(schema.student.id, id),
         ),
       );
-    if (!student) return false;
+    if (!student) return null;
 
+    const photos = await tx
+      .select({ storageKey: schema.studentCheckinPhoto.storageKey })
+      .from(schema.studentCheckinPhoto)
+      .innerJoin(
+        schema.studentCheckin,
+        eq(schema.studentCheckin.id, schema.studentCheckinPhoto.checkinId),
+      )
+      .where(
+        and(
+          eq(schema.studentCheckin.clinicId, ctx.clinicId),
+          eq(schema.studentCheckin.studentId, id),
+        ),
+      );
+
+    await tx
+      .delete(schema.notification)
+      .where(
+        and(
+          eq(schema.notification.clinicId, ctx.clinicId),
+          sql`${schema.notification.data}->>'studentId' = ${id}`,
+        ),
+      );
     await tx.delete(schema.student).where(eq(schema.student.id, id));
     if (student.userId) {
       await tx.delete(schema.user).where(eq(schema.user.id, student.userId));
     }
-    return true;
+    return photos.map((p) => p.storageKey);
   });
 }
 
