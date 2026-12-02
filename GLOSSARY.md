@@ -8,6 +8,16 @@ A coaching platform where coaches in a clinic prescribe workouts and diets to th
 Sending a WhatsApp message by opening it, already written, in the coach's own WhatsApp through a `wa.me` link. The coach presses send, so the app knows it was opened, not that it was delivered.
 _Avoid_: Sent, delivered, automatic sending
 
+## Onboarding
+
+**Student import**:
+The coach adds many alunos to the clinic at one time from a spreadsheet file. An import adds alunos only. It does not send portal invites.
+_Avoid_: Client import, bulk upload, migration
+
+**Portal invite**:
+The message that gives an aluno access to the student portal. After an import, the coach decides when to send it.
+_Avoid_: Welcome message, activation
+
 ## Training
 
 **Workout**:

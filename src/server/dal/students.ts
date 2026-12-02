@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, isNull, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 
 import { type Database, schema } from "@/db";
 import type { Modality, Sex, Student, StudentStatus } from "@/db/schema";
@@ -500,6 +500,51 @@ export async function createStudent(
     })
     .returning();
   return student;
+}
+
+export async function createStudents(
+  ctx: TenantContext,
+  inputs: StudentInput[],
+): Promise<Student[]> {
+  if (inputs.length === 0) return [];
+  return ctx.db
+    .insert(schema.student)
+    .values(
+      inputs.map((input) => ({
+        clinicId: ctx.clinicId,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        email: input.email ?? null,
+        phone: input.phone ?? null,
+        goal: input.goal ?? null,
+        sex: input.sex ?? null,
+        birthDate: input.birthDate ?? null,
+        modality: input.modality ?? "online",
+        usesOpenGym: input.usesOpenGym ?? false,
+        status: input.status ?? "active",
+        coachId: input.coachId ?? null,
+      })),
+    )
+    .returning();
+}
+
+export async function findExistingContacts(
+  ctx: TenantContext,
+  contacts: { emails: string[]; phones: string[] },
+): Promise<{ emails: Set<string>; phones: Set<string> }> {
+  const matches = [
+    ...(contacts.emails.length ? [inArray(schema.student.email, contacts.emails)] : []),
+    ...(contacts.phones.length ? [inArray(schema.student.phone, contacts.phones)] : []),
+  ];
+  if (matches.length === 0) return { emails: new Set(), phones: new Set() };
+  const rows = await ctx.db
+    .select({ email: schema.student.email, phone: schema.student.phone })
+    .from(schema.student)
+    .where(and(eq(schema.student.clinicId, ctx.clinicId), or(...matches)));
+  return {
+    emails: new Set(rows.flatMap((r) => (r.email ? [r.email] : []))),
+    phones: new Set(rows.flatMap((r) => (r.phone ? [r.phone] : []))),
+  };
 }
 
 /**
