@@ -1,5 +1,6 @@
 import type { Modality, Sex, StudentStatus } from "@/db/schema";
 import { z } from "@/lib/validation";
+import { brToIso } from "@/lib/date-br";
 import { normalizePhone } from "@/lib/phone";
 
 /**
@@ -349,6 +350,41 @@ export const studentRegistrationSchema = makeStudentRegistrationSchema(true);
 
 export type StudentRegistrationInput = z.input<typeof studentRegistrationSchema>;
 export type StudentRegistrationValues = z.output<typeof studentRegistrationSchema>;
+
+export function makeStudentImportRowSchema(requireContact = true) {
+  return studentBaseObject
+    .omit({ goal: true })
+    .extend({
+      modality: z
+        .string()
+        .refine(
+          (v): v is Modality => (MODALITY_VALUES as readonly string[]).includes(v),
+          "Use online ou presencial.",
+        )
+        .transform((v) => v as Modality),
+      sex: z
+        .string()
+        .refine(
+          (v) => v === "" || (SEX_VALUES as readonly string[]).includes(v),
+          "Use masculino ou feminino.",
+        )
+        .transform((v) => (v === "" ? null : (v as Sex))),
+      birthDate: z
+        .string()
+        .trim()
+        .transform((v) => (v === "" ? null : (brToIso(v) ?? v)))
+        .refine(
+          (v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v),
+          "Use a data no formato dd/mm/aaaa.",
+        )
+        .refine((v) => {
+          if (v === null) return true;
+          const year = Number(v.slice(0, 4));
+          return year >= 1900 && year <= new Date().getFullYear();
+        }, "Use a data no formato dd/mm/aaaa."),
+    })
+    .superRefine(requireOnlineContact(requireContact));
+}
 
 /** Lifecycle change (reactivate / mark inactive). Archive has its own route. */
 export const studentStatusSchema = z.object({

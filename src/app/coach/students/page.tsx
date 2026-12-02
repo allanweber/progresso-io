@@ -10,7 +10,7 @@ import {
   getCoreRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { Plus, Sparkles } from "lucide-react";
+import { Plus, Sparkles, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -216,12 +216,20 @@ export default function StudentsPage() {
               </Link>
             </Button>
           ) : (
-            <Button asChild>
-              <Link href="/coach/students/new">
-                <Plus className="size-4" />
-                Adicionar aluno
-              </Link>
-            </Button>
+            <>
+              <Button asChild variant="outline">
+                <Link href="/coach/students/import">
+                  <Upload className="size-4" aria-hidden />
+                  Importar alunos
+                </Link>
+              </Button>
+              <Button asChild>
+                <Link href="/coach/students/new">
+                  <Plus className="size-4" />
+                  Adicionar aluno
+                </Link>
+              </Button>
+            </>
           )}
         </div>
       </div>
