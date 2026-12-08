@@ -21,13 +21,15 @@ vi.mock("@/server/dal", () => ({
     getStudentRoster: vi.fn(async () => null),
     updateStudent: vi.fn(async () => null),
     setStudentStatus: vi.fn(async () => null),
-    archiveStudent: vi.fn(async () => null),
+    getStudent: vi.fn(async () => null),
     findStudentByEmail: vi.fn(async () => null),
     findStudentByPhone: vi.fn(async () => null),
     countStudents: vi.fn(async () => 0),
     createStudent: vi.fn(async () => ({ id: "s1" })),
   },
-  plans: { getStudentLimit: vi.fn(async () => 100) },
+  plans: {
+    getPlanLimits: vi.fn(async () => ({ maxStudents: 100, whatsapp: true, archive: true })),
+  },
   studentAnamneses: { assignAnamnesis: vi.fn(async () => ({ ok: true })) },
 }));
 

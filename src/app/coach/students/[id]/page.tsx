@@ -109,6 +109,7 @@ export default function StudentProfilePage() {
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ["student", id] });
     queryClient.invalidateQueries({ queryKey: ["students"] });
+    queryClient.invalidateQueries({ queryKey: ["coach-plan-usage"] });
   }
 
   const invite = useMutation({

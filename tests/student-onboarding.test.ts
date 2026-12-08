@@ -28,7 +28,7 @@ vi.mock("@/server/onboarding", () => ({
 
 vi.mock("@/server/dal", () => ({
   students: {
-    createStudent: vi.fn(async () => ({
+    createStudent: vi.fn(async (_ctx: unknown, input: { modality: string }) => ({
       id: "11111111-1111-1111-1111-111111111111",
       firstName: "Ana",
       lastName: "Aluna",
@@ -38,7 +38,7 @@ vi.mock("@/server/dal", () => ({
       sex: null,
       birthDate: null,
       status: "active",
-      modality: "online",
+      modality: input.modality,
       coachId: "user-coach",
       userId: null,
       createdAt: new Date(),
@@ -50,7 +50,7 @@ vi.mock("@/server/dal", () => ({
     listStudents: vi.fn(async () => []),
   },
   plans: {
-    getStudentLimit: vi.fn(async () => 100),
+    getPlanLimits: vi.fn(async () => ({ maxStudents: 100, whatsapp: true, archive: true })),
     canUseWhatsapp: vi.fn(async () => true),
   },
   studentAnamneses: { assignAnamnesis: vi.fn(async () => ({ ok: true })) },
@@ -59,7 +59,9 @@ vi.mock("@/server/dal", () => ({
 import { POST } from "@/app/api/students/route";
 
 const COACH: TenantContext = {
-  db: {} as TenantContext["db"],
+  db: {
+    transaction: (run: (tx: unknown) => Promise<unknown>) => run({}),
+  } as unknown as TenantContext["db"],
   clinicId: "clinic-1",
   userId: "user-coach",
   role: "coach",

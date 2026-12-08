@@ -614,17 +614,6 @@ export async function setStudentStatus(
 }
 
 /**
- * Soft-removes a student. Deletion is never destructive — the row (and its
- * history) is kept, just hidden from the default roster.
- */
-export async function archiveStudent(
-  ctx: TenantContext,
-  id: string,
-): Promise<Student | null> {
-  return setStudentStatus(ctx, id, "archived");
-}
-
-/**
  * Hard-deletes a student and everything tied to it — the destructive path for
  * plans that can't archive (Free/Solo). Tenant-scoped: only a student in this
  * clinic can be removed. In one transaction: the `students` row (its invitations

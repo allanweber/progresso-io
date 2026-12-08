@@ -226,7 +226,19 @@ export type ImportRowValues = z.output<ReturnType<typeof makeStudentImportRowSch
 
 export type ImportValidation =
   | { ok: true; rows: ImportRowValues[] }
-  | { ok: false; errors: ImportRowErrors[] };
+  | { ok: false; errors: ImportRowErrors[]; first: ImportRowError };
+
+export type ImportRowError = { index: number; field: ImportField; message: string };
+
+function firstRowError(errors: ImportRowErrors[]): ImportRowError | null {
+  for (const [index, rowErrors] of errors.entries()) {
+    for (const field of IMPORT_FIELDS) {
+      const message = rowErrors[field];
+      if (message) return { index, field, message };
+    }
+  }
+  return null;
+}
 
 export function validateImportRows(
   rows: readonly Record<string, unknown>[],
@@ -264,9 +276,8 @@ export function validateImportRows(
     });
   }
 
-  if (errors.some((e) => Object.keys(e).length > 0)) {
-    return { ok: false, errors };
-  }
+  const first = firstRowError(errors);
+  if (first) return { ok: false, errors, first };
   return { ok: true, rows: values as ImportRowValues[] };
 }
 

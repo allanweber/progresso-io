@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { StudentForm } from "@/components/students/student-form";
 import { apiFetch } from "@/lib/api-client";
+import type { PlanUsageDto } from "@/lib/plans";
 import type { StudentRosterDto } from "@/lib/students";
 
 export default function EditStudentPage() {
@@ -17,6 +18,10 @@ export default function EditStudentPage() {
       apiFetch<{ student: StudentRosterDto }>(`/api/students/${id}`).then(
         (r) => r.student,
       ),
+  });
+  const usage = useQuery({
+    queryKey: ["coach-plan-usage"],
+    queryFn: () => apiFetch<PlanUsageDto>("/api/coach/plan-usage"),
   });
 
   return (
@@ -32,12 +37,12 @@ export default function EditStudentPage() {
       </h1>
 
       <div className="mt-6 rounded-2xl bg-card p-6 shadow-rest">
-        {isLoading ? (
+        {isLoading || usage.isLoading ? (
           <p className="text-sm text-muted-foreground">Carregando…</p>
-        ) : isError ? (
-          <p className="text-sm text-destructive">{(error as Error).message}</p>
-        ) : data ? (
-          <StudentForm mode="edit" student={data} />
+        ) : isError || usage.isError ? (
+          <p className="text-sm text-destructive">{((error ?? usage.error) as Error).message}</p>
+        ) : data && usage.data ? (
+          <StudentForm student={data} hasWhatsapp={usage.data.whatsapp} />
         ) : null}
       </div>
     </div>

@@ -10,6 +10,18 @@ _Avoid_: Sent, delivered, automatic sending
 
 ## Onboarding
 
+**Student admission**:
+The rules that let an aluno become or stay an active aluno of the clinic: the student cap, the contact rule, a unique e-mail and WhatsApp, and the owning coach. A new aluno, an edit, a reactivation, and a student import all obey these rules.
+_Avoid_: Enrollment, registration (for the rules)
+
+**Student cap**:
+The maximum number of active alunos for the plan of the clinic. Archived alunos do not count. A reactivation counts as a new active aluno.
+_Avoid_: Student limit, quota
+
+**Contact rule**:
+If the plan of the clinic has WhatsApp, an online aluno must have a WhatsApp number and an e-mail. If the plan has no WhatsApp, no contact is necessary. The rule uses the current plan, also on an edit.
+_Avoid_: Contact requirement
+
 **Student import**:
 The coach adds many alunos to the clinic at one time from a spreadsheet file. An import adds alunos only. It does not send portal invites.
 _Avoid_: Client import, bulk upload, migration
@@ -17,6 +29,12 @@ _Avoid_: Client import, bulk upload, migration
 **Portal invite**:
 The message that gives an aluno access to the student portal. After an import, the coach decides when to send it.
 _Avoid_: Welcome message, activation
+
+## Plans
+
+**Entitlements**:
+What the current plan of the clinic lets it use: the branded portal, WhatsApp, and the student cap. A downgrade hides a feature but keeps its data, so an upgrade shows it again.
+_Avoid_: Plan features, permissions
 
 ## Training
 
@@ -31,6 +49,18 @@ _Avoid_: Routine, day, ficha (in code)
 **Student workout**:
 A versioned copy of a workout assigned to one aluno.
 _Avoid_: Assigned plan
+
+**Student diet**:
+A versioned diet assigned to one aluno.
+_Avoid_: Diet plan, meal plan
+
+**Prescription**:
+A student workout or a student diet.
+_Avoid_: Plan, versioned plan
+
+**Prescription lifecycle**:
+The steps of a prescription: draft, publish, discard, and version. A student workout and a student diet obey the same rules.
+_Avoid_: Plan lifecycle
 
 **Base exercise**:
 An exercise of the shared catalog every clinic sees.

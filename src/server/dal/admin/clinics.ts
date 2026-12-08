@@ -203,7 +203,7 @@ export async function listAllStudents(
 
 /**
  * Hard-deletes a student and everything tied to it — the destructive
- * counterpart to a coach's soft `archiveStudent`, reserved for platform admins.
+ * counterpart to a coach's soft archive (`setStudentStatus`), reserved for platform admins.
  *
  * Runs in one transaction and clears the student from EVERY table it touches:
  * - `students` — the row itself.
