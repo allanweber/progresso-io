@@ -10,19 +10,26 @@ import {
   getCoreRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { ChevronDown, ChevronUp, Plus, Search, Star } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  PlusCircle,
+  Search,
+  SlidersHorizontal,
+  Star,
+  X,
+} from "lucide-react";
 
 import { LibraryTabs } from "@/components/dashboard/library-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Table,
   TableBody,
@@ -44,8 +51,17 @@ import {
   type FoodOrigin,
   type FoodType,
 } from "@/lib/foods";
+import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
+const CHIP =
+  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const CHIP_OFF = "border-border bg-card text-foreground hover:border-primary";
+const CHIP_ON = "border-foreground bg-foreground text-background";
+const TYPE_CHIP_LABELS: Record<FoodType, string> = {
+  ingrediente: "Ingredientes",
+  preparacao: "Preparações",
+};
 type Sort = (typeof FOOD_SORTS)[number];
 
 /** Compact per-100 g number: "131", "2,38", or "—" for a missing value. */
@@ -92,6 +108,7 @@ export default function LibraryFoodsPage() {
   // browser back/forward walk the pages. The filters are mirrored with replace
   // instead — they must never build up history. Page 1 is the default, so it
   // stays out of the URL.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const page = Number(searchParams.get("page")) || 1;
 
   function goToPage(next: number) {
@@ -167,6 +184,8 @@ export default function LibraryFoodsPage() {
   const items = useMemo(() => data?.items ?? [], [data]);
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const narrowed = Boolean(search || group || type || favoritesOnly);
+  const groupName = groups?.find((g) => g.slug === group)?.name ?? group;
 
   function toggleSort(col: Sort) {
     if (search) return; // sort is disabled while searching (ranked by relevance)
@@ -308,81 +327,111 @@ export default function LibraryFoodsPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <LibraryTabs
-        subtitle="Consulte a tabela de composição de alimentos."
-        action={
-          <Button asChild>
-            <Link href="/coach/library/foods/new">
-              <Plus className="size-4" />
-              Novo alimento
-            </Link>
-          </Button>
-        }
-      />
+      <LibraryTabs subtitle="Consulte a tabela de composição de alimentos." />
 
-      {/* Search — full width on its own row. */}
-      <div className="relative mt-5 w-full">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-meta" />
-        <Input
+      <p className="mt-4 text-sm text-muted-foreground">
+        {data ? `${total.toLocaleString("pt-BR")} alimentos · valores por 100 g` : "\u00a0"}
+      </p>
+
+      <div className="relative mt-3">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-meta" />
+        <input
           type="search"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           placeholder="Buscar alimento…"
-          className="pl-9"
+          aria-label="Buscar alimento"
+          className="h-12 w-full rounded-2xl border border-border bg-card pl-10 pr-24 text-base text-foreground outline-none placeholder:text-meta focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
         />
+        <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
+          {narrowed && data && (
+            <span
+              role="status"
+              aria-label={`${total} alimentos`}
+              className="rounded-full bg-surface-light px-2 py-0.5 text-xs font-semibold tabular-nums text-text-secondary"
+            >
+              {total.toLocaleString("pt-BR")}
+            </span>
+          )}
+          {searchInput && (
+            <button
+              type="button"
+              onClick={() => setSearchInput("")}
+              aria-label="Limpar busca"
+              className="flex size-8 items-center justify-center rounded-full bg-surface-light text-text-secondary hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Filters — stack on phones, three-up from tablet on. */}
-      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Select
-          value={group || "all"}
-          onValueChange={(v) => setGroup(v === "all" ? "" : v)}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos os grupos</SelectItem>
-            {(groups ?? []).map((g) => (
-              <SelectItem key={g.slug} value={g.slug}>
-                {g.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          value={type || "all"}
-          onValueChange={(v) => setType(v === "all" ? "" : (v as FoodType))}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Ingredientes e preparações</SelectItem>
-            <SelectItem value="ingrediente">Ingredientes</SelectItem>
-            <SelectItem value="preparacao">Preparações</SelectItem>
-          </SelectContent>
-        </Select>
+      <div
+        className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden"
+        aria-label="Filtros"
+      >
         <button
           type="button"
-          onClick={() => setFavoritesOnly((v) => !v)}
-          aria-pressed={favoritesOnly}
-          className={
-            favoritesOnly
-              ? "flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-amber-300 bg-warn-bg px-3 text-sm font-medium text-warn-fg"
-              : "flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-border bg-card px-3 text-sm font-medium text-text-secondary transition-colors hover:border-primary hover:text-primary"
-          }
+          onClick={() => setFiltersOpen(true)}
+          aria-haspopup="dialog"
+          className={cn(CHIP, group ? CHIP_ON : CHIP_OFF)}
         >
-          <Star
-            className={`size-4 ${favoritesOnly ? "fill-amber-400 text-amber-400" : ""}`}
-          />
-          Favoritos
+          <SlidersHorizontal className="size-4" />
+          Filtros
+          {group ? (
+            <span className="rounded-full bg-background px-1.5 text-xs text-foreground">1</span>
+          ) : null}
         </button>
+        {group && (
+          <button
+            type="button"
+            onClick={() => setGroup("")}
+            aria-label={`Remover filtro: ${groupName}`}
+            className={cn(CHIP, CHIP_ON)}
+          >
+            {groupName}
+            <X className="size-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          aria-pressed={favoritesOnly}
+          onClick={() => setFavoritesOnly((v) => !v)}
+          className={cn(CHIP, favoritesOnly ? CHIP_ON : CHIP_OFF)}
+        >
+          <Star className={cn("size-4", favoritesOnly && "fill-amber-400 text-amber-400")} />
+          Favoritos
+          {favoritesOnly && <X className="size-3.5" />}
+        </button>
+        {(["ingrediente", "preparacao"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={type === t}
+            onClick={() => setType(type === t ? "" : t)}
+            className={cn(CHIP, type === t ? CHIP_ON : CHIP_OFF)}
+          >
+            {TYPE_CHIP_LABELS[t]}
+            {type === t && <X className="size-3.5" />}
+          </button>
+        ))}
       </div>
 
-      <p className="mt-4 text-xs text-muted-foreground">
-        {total.toLocaleString("pt-BR")} alimentos · valores por 100 g
-      </p>
+      <Link
+        href="/coach/library/foods/new"
+        className="group mt-3 flex items-center gap-3 rounded-2xl bg-card p-3 shadow-rest transition-colors hover:ring-1 hover:ring-primary"
+      >
+        <div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-surface-light text-muted-foreground">
+          <PlusCircle className="size-6" aria-hidden />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-foreground">Criar alimento próprio</p>
+          <p className="text-sm text-muted-foreground">
+            Nome, grupo e valores nutricionais por 100 g
+          </p>
+        </div>
+        <Plus className="size-5 shrink-0 text-foreground" aria-hidden />
+      </Link>
 
       {isLoading ? (
         <div className="mt-3 rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground shadow-rest">
@@ -531,6 +580,48 @@ export default function LibraryFoodsPage() {
           </div>
         </>
       )}
+
+      <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Filtros</DialogTitle>
+          </DialogHeader>
+
+          <section className="mt-2">
+            <h4 className="text-caption font-semibold uppercase tracking-wide text-meta">Grupo</h4>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                aria-pressed={!group}
+                onClick={() => setGroup("")}
+                className={cn(CHIP, !group ? CHIP_ON : CHIP_OFF)}
+              >
+                Qualquer grupo
+              </button>
+              {(groups ?? []).map((g) => (
+                <button
+                  key={g.slug}
+                  type="button"
+                  aria-pressed={group === g.slug}
+                  onClick={() => setGroup(g.slug)}
+                  className={cn(CHIP, group === g.slug ? CHIP_ON : CHIP_OFF)}
+                >
+                  {g.name}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <div className="mt-6 flex flex-col gap-2">
+            <Button onClick={() => setFiltersOpen(false)}>Pronto</Button>
+            {group && (
+              <Button variant="ghost" onClick={() => setGroup("")}>
+                Limpar filtros
+              </Button>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
