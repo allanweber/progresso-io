@@ -102,7 +102,7 @@ describe("trial → the picked plan's limits", () => {
    */
   it("gives a Clínica pick the Clínica caps, still stored as free", async () => {
     await setIntendedPlan("clinica");
-    const limits = await plans.getPlanLimits(ctx);
+    const limits = await plans.getEntitlements(ctx);
 
     expect(limits.trialActive).toBe(true);
     expect(limits.effectivePlan).toBe("clinica");
@@ -115,7 +115,7 @@ describe("trial → the picked plan's limits", () => {
   it("drops back to the stored plan when a Clínica trial expires", async () => {
     await setIntendedPlan("clinica");
     await setTrial(inDays(-1));
-    const limits = await plans.getPlanLimits(ctx);
+    const limits = await plans.getEntitlements(ctx);
 
     expect(limits.trialActive).toBe(false);
     expect(limits.effectivePlan).toBe("free");
@@ -126,7 +126,7 @@ describe("trial → the picked plan's limits", () => {
     // Nobody trials *less* than they did before the pick was honoured.
     for (const pick of ["free", "solo", null] as const) {
       await setIntendedPlan(pick);
-      const limits = await plans.getPlanLimits(ctx);
+      const limits = await plans.getEntitlements(ctx);
       expect(limits.effectivePlan).toBe(TRIAL_PLAN);
       expect(limits.maxCoaches).toBe(1);
     }
@@ -135,7 +135,7 @@ describe("trial → the picked plan's limits", () => {
 
 describe("trial → Solo limits", () => {
   it("gives a trialing free clinic the Solo caps and capabilities", async () => {
-    const limits = await plans.getPlanLimits(ctx);
+    const limits = await plans.getEntitlements(ctx);
 
     expect(limits.trialActive).toBe(true);
     expect(limits.effectivePlan).toBe(TRIAL_PLAN);
@@ -145,7 +145,7 @@ describe("trial → Solo limits", () => {
   });
 
   it("does NOT mutate the stored plan — it stays free", async () => {
-    await plans.getPlanLimits(ctx);
+    await plans.getEntitlements(ctx);
 
     const [clinic] = await db
       .select()
@@ -155,11 +155,11 @@ describe("trial → Solo limits", () => {
     // actually pays for is never rewritten, so `clinic_plan_change` keeps
     // auditing only real plan changes.
     expect(clinic.plan).toBe("free");
-    expect((await plans.getPlanLimits(ctx)).plan).toBe("free");
+    expect((await plans.getEntitlements(ctx)).plan).toBe("free");
   });
 
   it("logs no plan change for the trial", async () => {
-    await plans.getPlanLimits(ctx);
+    await plans.getEntitlements(ctx);
     const changes = await db
       .select()
       .from(schema.clinicPlanChange)
@@ -172,7 +172,7 @@ describe("expiry", () => {
   it("falls back to Free the moment the deadline passes — no job required", async () => {
     await setTrial(new Date(Date.now() - 1000));
 
-    const limits = await plans.getPlanLimits(ctx);
+    const limits = await plans.getEntitlements(ctx);
     expect(limits.trialActive).toBe(false);
     expect(limits.effectivePlan).toBe("free");
     expect(limits.maxStudents).toBe(3);
@@ -203,7 +203,7 @@ describe("expiry", () => {
   it("a clinic that never had a trial is plain Free", async () => {
     await setTrial(null);
 
-    const limits = await plans.getPlanLimits(ctx);
+    const limits = await plans.getEntitlements(ctx);
     expect(limits.trialActive).toBe(false);
     expect(limits.maxStudents).toBe(3);
   });
@@ -215,13 +215,13 @@ describe("paid plans", () => {
     await setPlan("clinica");
     await setTrial(new Date(Date.now() - 1000));
 
-    let limits = await plans.getPlanLimits(ctx);
+    let limits = await plans.getEntitlements(ctx);
     expect(limits.trialActive).toBe(false);
     expect(limits.maxStudents).toBe(100);
 
     // ...nor should a still-running trial cap a Clínica at Solo's 50.
     await setTrial(inDays(7));
-    limits = await plans.getPlanLimits(ctx);
+    limits = await plans.getEntitlements(ctx);
     expect(limits.trialActive).toBe(false);
     expect(limits.effectivePlan).toBe("clinica");
     expect(limits.maxStudents).toBe(100);

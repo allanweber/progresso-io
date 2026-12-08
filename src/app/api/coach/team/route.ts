@@ -33,7 +33,7 @@ import { withCoach } from "@/server/guard";
 export const GET = withCoach("coach.team.read", async (_request, ctx) => {
   const [owner, limits] = await Promise.all([
     coaches.isClinicOwner(ctx),
-    plans.getPlanLimits(ctx),
+    plans.getEntitlements(ctx),
   ]);
   if (!owner || !planSupportsTeam(limits.maxCoaches)) {
     return NextResponse.json({ enabled: false } satisfies CoachTeamResponse);
@@ -71,7 +71,7 @@ export const POST = withCoach("coach.team.invite", async (request, ctx) => {
   if (!parsed.success) return validationError(parsed.error);
   const { name, email } = parsed.data;
 
-  const limits = await plans.getPlanLimits(ctx);
+  const limits = await plans.getEntitlements(ctx);
   if (!planSupportsTeam(limits.maxCoaches)) {
     return apiError("Seu plano não inclui equipe de coaches.", 403);
   }

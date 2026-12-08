@@ -3,12 +3,13 @@ import { and, eq, isNull, ne } from "drizzle-orm";
 import { type DB, schema } from "@/db";
 import type { Clinic, FeedbackFrequency, Plan, Weekday } from "@/db/schema";
 import {
-  canUseBrandedPortal,
+  hasBrandedPortal,
   type ClinicPublicBrandingDto,
   type ClinicSettingsDto,
   type ClinicSettingsValues,
 } from "@/lib/clinic-settings";
-import { effectivePlanOf, trialEndsAtFrom } from "@/lib/plans";
+import { trialEndsAtFrom } from "@/lib/plans";
+import { getEntitlements } from "./plans";
 import type { TenantContext } from "@/server/tenant";
 
 /* -------------------------------------------------------------------------- */
@@ -23,7 +24,7 @@ import type { TenantContext } from "@/server/tenant";
  * **A clinic is never created on a paid plan from sign-up.** The plan a coach
  * picks in the wizard is stored as `intendedPlan` — intent for the manual
  * fatura — and the clinic starts on `free` with a {@link TRIAL_DAYS}-day trial,
- * which resolves to Solo limits while it runs (see `getPlanLimits`). Granting
+ * which resolves to Solo limits while it runs (see `getEntitlements`). Granting
  * the picked plan outright is what handed out paid plans for free.
  *
  * `plan` stays available for the callers that legitimately set one directly —
@@ -141,15 +142,17 @@ export async function getClinic(ctx: TenantContext): Promise<Clinic | null> {
   return clinic ?? null;
 }
 
-/**
- * The current tenant's clinic settings as the API's DTO (Clínica + feedback
- * preferences + the read-only plan). Null only if the clinic row is missing.
- */
-export async function getClinicSettings(
-  ctx: TenantContext,
-): Promise<ClinicSettingsDto | null> {
-  const clinic = await getClinic(ctx);
-  if (!clinic) return null;
+const BRANDING_FIELDS = [
+  "portalSlug",
+  "headline",
+  "description",
+  "whatsapp",
+  "instagram",
+  "siteUrl",
+  "accentColor",
+] as const;
+
+function toSettingsDto(clinic: Clinic, brandedPortal: boolean): ClinicSettingsDto {
   return {
     name: clinic.name,
     portalSlug: clinic.portalSlug,
@@ -165,9 +168,19 @@ export async function getClinicSettings(
     assessmentPreset: clinic.assessmentPreset,
     feedbackWhatsappReminder: clinic.feedbackWhatsappReminder,
     plan: clinic.plan,
-    brandedPortal: canUseBrandedPortal(effectivePlanOf(clinic, new Date())),
+    brandedPortal,
     onboardingCompletedAt: clinic.onboardingCompletedAt?.toISOString() ?? null,
   };
+}
+
+export async function getClinicSettings(
+  ctx: TenantContext,
+): Promise<ClinicSettingsDto | null> {
+  const [clinic, entitlements] = await Promise.all([
+    getClinic(ctx),
+    getEntitlements(ctx),
+  ]);
+  return clinic ? toSettingsDto(clinic, entitlements.brandedPortal) : null;
 }
 
 /**
@@ -194,16 +207,30 @@ export async function isSubdomainTaken(
   return Boolean(row);
 }
 
-/**
- * Updates the current tenant's clinic settings (scoped to `ctx.clinicId`, never
- * client input). The plan is intentionally not settable here — it's chosen at
- * sign-up and read-only on the settings screen. Subdomain uniqueness is checked
- * by the route via {@link isSubdomainTaken} before calling this.
- */
+export type UpdateClinicSettingsResult =
+  | { ok: true; settings: ClinicSettingsDto }
+  | { ok: false; reason: "not_found" | "branding_locked" | "slug_taken" };
+
 export async function updateClinicSettings(
   ctx: TenantContext,
   values: ClinicSettingsValues,
-): Promise<Clinic> {
+): Promise<UpdateClinicSettingsResult> {
+  const [clinic, { brandedPortal }] = await Promise.all([
+    getClinic(ctx),
+    getEntitlements(ctx),
+  ]);
+  if (!clinic) return { ok: false, reason: "not_found" };
+
+  const changesBranding = BRANDING_FIELDS.some(
+    (field) => values[field] !== null && values[field] !== clinic[field],
+  );
+  if (!brandedPortal && changesBranding) {
+    return { ok: false, reason: "branding_locked" };
+  }
+  if (values.portalSlug && (await isSubdomainTaken(ctx, values.portalSlug))) {
+    return { ok: false, reason: "slug_taken" };
+  }
+
   const [updated] = await ctx.db
     .update(schema.clinic)
     .set({
@@ -223,7 +250,7 @@ export async function updateClinicSettings(
     })
     .where(eq(schema.clinic.id, ctx.clinicId))
     .returning();
-  return updated;
+  return { ok: true, settings: toSettingsDto(updated, brandedPortal) };
 }
 
 /**
@@ -304,7 +331,7 @@ export async function getPublicClinicBySlug(
     .limit(1);
   // No row, or the clinic downgraded off a paid plan (a running trial counts as
   // paid) → the portal is unpublished.
-  if (!c || !c.slug || !canUseBrandedPortal(effectivePlanOf(c, new Date())))
+  if (!c || !c.slug || !hasBrandedPortal(c, new Date()))
     return null;
   return {
     slug: c.slug,
@@ -338,6 +365,6 @@ export async function getPublicLogoKeyBySlug(
     .from(schema.clinic)
     .where(eq(schema.clinic.portalSlug, slug))
     .limit(1);
-  if (!c || !canUseBrandedPortal(effectivePlanOf(c, new Date()))) return null;
+  if (!c || !hasBrandedPortal(c, new Date())) return null;
   return c.logoKey;
 }

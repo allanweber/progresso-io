@@ -52,12 +52,13 @@ beforeAll(async () => {
 describe("per-clinic limit overrides", () => {
   it("inherits plan defaults when no override is set", async () => {
     const ctx = await ownerContext("inherit@example.com", "solo");
-    expect(await plans.getPlanLimits(ctx)).toEqual({
+    expect(await plans.getEntitlements(ctx)).toEqual({
       maxStudents: 50,
       maxCoaches: 1,
       whatsapp: true,
       archive: true,
       calendar: true,
+      brandedPortal: true,
       aiGenerations: 10,
       // Trial cleared in the fixture, so the stored plan governs outright.
       plan: "solo",
@@ -82,12 +83,13 @@ describe("per-clinic limit overrides", () => {
     });
 
     // Effective = override where set, else plan default.
-    expect(await plans.getPlanLimits(ctx)).toEqual({
+    expect(await plans.getEntitlements(ctx)).toEqual({
       maxStudents: 200, // override
       maxCoaches: 1, // inherited from plan
       whatsapp: false, // forced off for this clinic
       archive: true, // inherited from plan
       calendar: true, // inherited from plan
+      brandedPortal: true,
       aiGenerations: 10, // inherited from plan
       plan: "solo",
       effectivePlan: "solo",

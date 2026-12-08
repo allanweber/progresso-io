@@ -2,8 +2,7 @@ import { aliasedTable, and, eq } from "drizzle-orm";
 
 import { schema } from "@/db";
 import type { Sex } from "@/db/schema";
-import { canUseBrandedPortal } from "@/lib/clinic-settings";
-import { effectivePlanOf } from "@/lib/plans";
+import { hasBrandedPortal } from "@/lib/clinic-settings";
 import { workoutForSex } from "@/lib/workouts";
 import type {
   StudentDietHistoryDto,
@@ -120,7 +119,7 @@ export async function getMyProfile(
     // is branded.
     clinicHasLogo:
       row.logoKey !== null &&
-      canUseBrandedPortal(effectivePlanOf(row, new Date())),
+      hasBrandedPortal(row, new Date()),
     goal: row.goal,
     feedbackFrequency: row.feedbackFrequency,
     feedbackPreferredDay: row.feedbackPreferredDay,

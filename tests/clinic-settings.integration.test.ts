@@ -180,6 +180,68 @@ describe("public branded portal", () => {
     expect(await clinics.getPublicClinicBySlug(h, "brand-b")).toBeNull();
   });
 
+  it("lets a downgraded clinic save its other settings and keeps its branding", async () => {
+    const ctx = await coachContext("brand-d@example.com", "Brand D");
+    const saved = await clinics.updateClinicSettings(ctx, {
+      name: "Brand D",
+      portalSlug: "brand-d",
+      ...branding,
+    });
+    expect(saved.ok).toBe(true);
+    await clearTrial(ctx);
+
+    const result = await clinics.updateClinicSettings(ctx, {
+      name: "Brand D",
+      portalSlug: "brand-d",
+      ...branding,
+      feedbackFrequency: "mensal",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      settings: {
+        feedbackFrequency: "mensal",
+        portalSlug: "brand-d",
+        accentColor: "#123456",
+        brandedPortal: false,
+      },
+    });
+    expect(await clinics.getPublicClinicBySlug(h, "brand-d")).toBeNull();
+  });
+
+  it("refuses a branding change from a clinic without the branded portal", async () => {
+    const ctx = await coachContext("brand-e@example.com", "Brand E");
+    await clearTrial(ctx);
+
+    const result = await clinics.updateClinicSettings(ctx, {
+      name: "Brand E",
+      portalSlug: null,
+      ...branding,
+      accentColor: "#654321",
+    });
+
+    expect(result).toEqual({ ok: false, reason: "branding_locked" });
+    expect((await clinics.getClinicSettings(ctx))!.accentColor).toBeNull();
+  });
+
+  it("refuses a portal address that another clinic owns", async () => {
+    const owner = await coachContext("brand-f@example.com", "Brand F");
+    const other = await coachContext("brand-g@example.com", "Brand G");
+    await clinics.updateClinicSettings(owner, {
+      name: "Brand F",
+      portalSlug: "brand-f",
+      ...branding,
+    });
+
+    const result = await clinics.updateClinicSettings(other, {
+      name: "Brand G",
+      portalSlug: "brand-f",
+      ...branding,
+    });
+
+    expect(result).toEqual({ ok: false, reason: "slug_taken" });
+  });
+
   /**
    * The portal gate reads the **effective** plan, so a clinic still inside its
    * 14-day trial publishes: the setup guide offers the Portal step during the

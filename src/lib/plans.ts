@@ -136,7 +136,7 @@ export function effectivePlanOf(
 /**
  * A trial applies only to a clinic still on `free`, and only until it ends.
  *
- * Pure so both the per-tenant lookup (`getPlanLimits`) and the cross-tenant
+ * Pure so both the per-tenant lookup (`getEntitlements`) and the cross-tenant
  * admin sweep decide it identically — an admin screen that disagreed with the
  * coach's own credit counter would be worse than no screen.
  */

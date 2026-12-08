@@ -514,7 +514,7 @@ export async function getAdminAiOverview(
     })
     .from(schema.clinic);
 
-  // Both plan rows ride along, exactly as `getPlanLimits` does it, so a trialing
+  // Both plan rows ride along, exactly as `getEntitlements` does it, so a trialing
   // clinic's allowance here is the same number its own screen shows.
   const limitRows = await db
     .select({

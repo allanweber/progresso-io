@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { canUseBrandedPortal } from "@/lib/clinic-settings";
-import { effectivePlanOf } from "@/lib/plans";
-import { clinics } from "@/server/dal";
-import { apiError, forbidden } from "@/server/api";
+import { clinics, plans } from "@/server/dal";
+import { apiError } from "@/server/api";
 import { withCoach } from "@/server/guard";
 import { receiveClinicLogo } from "@/server/r2";
 
@@ -14,9 +12,7 @@ import { receiveClinicLogo } from "@/server/r2";
  * server (the client just learns `hasLogo`).
  */
 export const POST = withCoach("coach.settings.logo", async (request, ctx) => {
-  const clinic = await clinics.getClinic(ctx);
-  if (!clinic) return forbidden();
-  if (!canUseBrandedPortal(effectivePlanOf(clinic, new Date()))) {
+  if (!(await plans.getEntitlements(ctx)).brandedPortal) {
     return apiError(
       "O portal personalizado está disponível apenas nos planos pagos.",
       403,

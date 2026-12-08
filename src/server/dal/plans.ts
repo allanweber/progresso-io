@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 
 import type { Plan } from "@/db/schema";
 import { schema } from "@/db";
+import { canUseBrandedPortal } from "@/lib/clinic-settings";
 import {
   PLAN_DEFAULT_ARCHIVE,
   PLAN_DEFAULT_CALENDAR,
@@ -32,7 +33,7 @@ import type { TenantContext } from "@/server/tenant";
  */
 
 /** The plan capabilities for the current clinic's plan. */
-export type PlanLimits = {
+export type Entitlements = {
   /** Max active students. `null` = unlimited. */
   maxStudents: number | null;
   /** Max coaches (incl. the owner). `null` = unlimited. */
@@ -43,6 +44,7 @@ export type PlanLimits = {
   archive: boolean;
   /** Whether the plan may use the coach Calendar/Agenda (Free excluded). */
   calendar: boolean;
+  brandedPortal: boolean;
   /** AI program generations per calendar month. `null` = unlimited. */
   aiGenerations: number | null;
   /** The clinic's stored plan — what it actually pays for. */
@@ -76,9 +78,9 @@ const trialLimit = alias(schema.planLimit, "trial_limit");
  * `cache` keys on. Three identical joins collapse to one. Reads only, so a
  * request-lifetime cache cannot serve anything stale.
  */
-export const getPlanLimits = cache(async function getPlanLimits(
+export const getEntitlements = cache(async function getEntitlements(
   ctx: TenantContext,
-): Promise<PlanLimits> {
+): Promise<Entitlements> {
   const [row] = await ctx.db
     .select({
       plan: schema.clinic.plan,
@@ -165,6 +167,7 @@ export const getPlanLimits = cache(async function getPlanLimits(
     whatsapp: row?.overWhatsapp ?? limit.whatsapp ?? true,
     archive: row?.overArchive ?? limit.archive ?? archiveFallback,
     calendar: row?.overCalendar ?? limit.calendar ?? calendarFallback,
+    brandedPortal: canUseBrandedPortal(effectivePlan),
     // Shared with the cross-tenant admin sweep — see `resolveAiGenerations`.
     aiGenerations: resolveAiGenerations({
       override: row?.overAiGenerations ?? null,
@@ -185,12 +188,12 @@ export const getPlanLimits = cache(async function getPlanLimits(
  * (a missing limit must never block adding students).
  */
 export async function getStudentLimit(ctx: TenantContext): Promise<number | null> {
-  return (await getPlanLimits(ctx)).maxStudents;
+  return (await getEntitlements(ctx)).maxStudents;
 }
 
 /** The coach cap for the current clinic's plan. `null` means unlimited. */
 export async function getCoachLimit(ctx: TenantContext): Promise<number | null> {
-  return (await getPlanLimits(ctx)).maxCoaches;
+  return (await getEntitlements(ctx)).maxCoaches;
 }
 
 /**
@@ -198,7 +201,7 @@ export async function getCoachLimit(ctx: TenantContext): Promise<number | null> 
  * e-mail only; every paid plan (and a missing row) may use WhatsApp.
  */
 export async function canUseWhatsapp(ctx: TenantContext): Promise<boolean> {
-  return (await getPlanLimits(ctx)).whatsapp;
+  return (await getEntitlements(ctx)).whatsapp;
 }
 
 /**
@@ -206,7 +209,7 @@ export async function canUseWhatsapp(ctx: TenantContext): Promise<boolean> {
  * — they hard-delete instead.
  */
 export async function canArchiveStudents(ctx: TenantContext): Promise<boolean> {
-  return (await getPlanLimits(ctx)).archive;
+  return (await getEntitlements(ctx)).archive;
 }
 
 /**
@@ -214,7 +217,7 @@ export async function canArchiveStudents(ctx: TenantContext): Promise<boolean> {
  * excluded; every paid plan (and a missing row) may use it.
  */
 export async function canUseCalendar(ctx: TenantContext): Promise<boolean> {
-  return (await getPlanLimits(ctx)).calendar;
+  return (await getEntitlements(ctx)).calendar;
 }
 
 /**
@@ -229,5 +232,5 @@ export async function canUseCalendar(ctx: TenantContext): Promise<boolean> {
 export async function getAiGenerationLimit(
   ctx: TenantContext,
 ): Promise<number | null> {
-  return (await getPlanLimits(ctx)).aiGenerations;
+  return (await getEntitlements(ctx)).aiGenerations;
 }

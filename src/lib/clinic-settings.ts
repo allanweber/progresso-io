@@ -3,6 +3,8 @@ import {
   ASSESSMENT_PRESETS,
   type AssessmentPreset,
 } from "@/lib/checkin-assessment";
+import { whatsappHref } from "@/lib/phone";
+import { effectivePlanOf } from "@/lib/plans";
 import { z } from "@/lib/validation";
 
 /**
@@ -250,6 +252,13 @@ export function canUseBrandedPortal(plan: Plan): boolean {
   return BRANDED_PORTAL_PLANS.includes(plan);
 }
 
+export function hasBrandedPortal(
+  clinic: Parameters<typeof effectivePlanOf>[0],
+  now: Date,
+): boolean {
+  return canUseBrandedPortal(effectivePlanOf(clinic, now));
+}
+
 /** A stored accent is only usable if it is still a literal `#RRGGBB`. */
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
@@ -348,7 +357,5 @@ export function instagramUrl(handle: string | null): string | null {
 
 /** Normalizes a WhatsApp number to a wa.me link (digits only), or null. */
 export function whatsappUrl(phone: string | null): string | null {
-  if (!phone) return null;
-  const digits = phone.replace(/\D/g, "");
-  return digits ? `https://wa.me/${digits}` : null;
+  return whatsappHref(phone) || null;
 }

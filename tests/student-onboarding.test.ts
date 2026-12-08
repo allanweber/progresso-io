@@ -50,7 +50,7 @@ vi.mock("@/server/dal", () => ({
     listStudents: vi.fn(async () => []),
   },
   plans: {
-    getPlanLimits: vi.fn(async () => ({ maxStudents: 100, whatsapp: true, archive: true })),
+    getEntitlements: vi.fn(async () => ({ maxStudents: 100, whatsapp: true, archive: true })),
     canUseWhatsapp: vi.fn(async () => true),
   },
   studentAnamneses: { assignAnamnesis: vi.fn(async () => ({ ok: true })) },

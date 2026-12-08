@@ -1,6 +1,4 @@
-import { canUseBrandedPortal } from "@/lib/clinic-settings";
-import { effectivePlanOf } from "@/lib/plans";
-import { clinics } from "@/server/dal";
+import { clinics, plans } from "@/server/dal";
 import { notFound } from "@/server/api";
 import { withStudent } from "@/server/guard";
 import { readClinicLogo } from "@/server/r2";
@@ -20,9 +18,11 @@ import { readClinicLogo } from "@/server/r2";
  * chrome only points here when the profile says `clinicHasLogo`.
  */
 export const GET = withStudent("student-portal.logo", async (_request, ctx) => {
-  const clinic = await clinics.getClinic(ctx);
-  if (!clinic?.logoKey) return notFound();
-  if (!canUseBrandedPortal(effectivePlanOf(clinic, new Date()))) return notFound();
+  const [clinic, { brandedPortal }] = await Promise.all([
+    clinics.getClinic(ctx),
+    plans.getEntitlements(ctx),
+  ]);
+  if (!clinic?.logoKey || !brandedPortal) return notFound();
 
   const file = await readClinicLogo(clinic.logoKey);
   if (!file) return notFound();

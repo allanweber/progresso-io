@@ -78,13 +78,14 @@ beforeAll(async () => {
 describe("plan limits (coach cap + WhatsApp gate)", () => {
   it("reads the full plan capabilities for the tenant", async () => {
     const owner = await ownerContext("limits@example.com", "Owner", "clinica");
-    const limits = await plans.getPlanLimits(owner);
+    const limits = await plans.getEntitlements(owner);
     expect(limits).toEqual({
       maxStudents: 100,
       maxCoaches: 3,
       whatsapp: true,
       archive: true,
       calendar: true,
+      brandedPortal: true,
       aiGenerations: 25,
       plan: "clinica",
       effectivePlan: "clinica",

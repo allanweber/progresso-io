@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { canUseBrandedPortal } from "@/lib/clinic-settings";
 import { planSupportsTeam } from "@/lib/coaches";
 import type { OnboardingStateDto } from "@/lib/onboarding";
-import { effectivePlanOf } from "@/lib/plans";
 import { clinics, coachInvitations, coaches, plans, starters } from "@/server/dal";
 import { notFound } from "@/server/api";
 import { logger } from "@/server/observability";
@@ -31,7 +29,7 @@ export const GET = withCoach("coach.onboarding.read", async (_request, ctx) => {
 
   const [owner, limits, owned] = await Promise.all([
     coaches.isClinicOwner(ctx),
-    plans.getPlanLimits(ctx),
+    plans.getEntitlements(ctx),
     starters.listClinicStarterKeys(ctx.db, ctx.clinicId),
   ]);
 
@@ -55,7 +53,7 @@ export const GET = withCoach("coach.onboarding.read", async (_request, ctx) => {
   }
 
   const portalAllowed =
-    teamCapable && canUseBrandedPortal(effectivePlanOf(clinic, new Date()));
+    teamCapable && limits.brandedPortal;
 
   return NextResponse.json({
     completedAt: clinic.onboardingCompletedAt?.toISOString() ?? null,

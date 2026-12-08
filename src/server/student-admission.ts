@@ -15,7 +15,7 @@ import {
 } from "@/lib/students";
 import type { z } from "@/lib/validation";
 import { plans, studentAnamneses, students } from "@/server/dal";
-import type { PlanLimits } from "@/server/dal/plans";
+import type { Entitlements } from "@/server/dal/plans";
 import { withTransaction } from "@/server/dal/transaction";
 import type { TenantContext } from "@/server/tenant";
 
@@ -64,7 +64,7 @@ function ownerCoachId(ctx: TenantContext): string | null {
   return ctx.role === "coach" ? ctx.userId : null;
 }
 
-async function capFor(ctx: TenantContext, limits: PlanLimits, adding: number): Promise<AtCap | null> {
+async function capFor(ctx: TenantContext, limits: Entitlements, adding: number): Promise<AtCap | null> {
   const limit = limits.maxStudents;
   if (limit === null) return null;
   const count = await students.countStudents(ctx);
@@ -89,7 +89,7 @@ async function contactClash(
 }
 
 export async function admit(ctx: TenantContext, body: unknown): Promise<AdmitResult> {
-  const limits = await plans.getPlanLimits(ctx);
+  const limits = await plans.getEntitlements(ctx);
   const parsed = acceptsAbsentProfile(makeStudentRegistrationSchema(limits.whatsapp)).safeParse(body);
   if (!parsed.success) return { ok: false, reason: "invalid", error: parsed.error };
   const data = parsed.data;
@@ -127,7 +127,7 @@ export async function admit(ctx: TenantContext, body: unknown): Promise<AdmitRes
 }
 
 export async function update(ctx: TenantContext, id: string, body: unknown): Promise<UpdateResult> {
-  const { whatsapp } = await plans.getPlanLimits(ctx);
+  const { whatsapp } = await plans.getEntitlements(ctx);
   const parsed = acceptsAbsentProfile(makeStudentFormSchema(whatsapp)).safeParse(body);
   if (!parsed.success) return { ok: false, reason: "invalid", error: parsed.error };
 
@@ -147,7 +147,7 @@ export async function setStatus(ctx: TenantContext, id: string, body: unknown): 
   const current = await students.getStudent(ctx, id);
   if (!current) return { ok: false, reason: "not-found" };
 
-  const limits = await plans.getPlanLimits(ctx);
+  const limits = await plans.getEntitlements(ctx);
   const archiving = status === "archived" && current.status !== "archived";
   const reactivating = current.status === "archived" && status !== "archived";
   if (archiving && !limits.archive) return { ok: false, reason: "archive-not-allowed" };
@@ -165,7 +165,7 @@ export async function importMany(ctx: TenantContext, body: unknown): Promise<Imp
   const parsed = importRequestSchema.safeParse(body);
   if (!parsed.success) return { ok: false, reason: "invalid", error: parsed.error };
 
-  const limits = await plans.getPlanLimits(ctx);
+  const limits = await plans.getEntitlements(ctx);
   const checked = validateImportRows(parsed.data.rows, limits.whatsapp);
   if (!checked.ok) {
     const { index, field, message } = checked.first;
