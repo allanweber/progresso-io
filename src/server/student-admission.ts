@@ -16,6 +16,7 @@ import {
 import type { z } from "@/lib/validation";
 import { plans, studentAnamneses, students } from "@/server/dal";
 import type { PlanLimits } from "@/server/dal/plans";
+import { withTransaction } from "@/server/dal/transaction";
 import type { TenantContext } from "@/server/tenant";
 
 type Invalid = { ok: false; reason: "invalid"; error: z.ZodError };
@@ -100,8 +101,7 @@ export async function admit(ctx: TenantContext, body: unknown): Promise<AdmitRes
   if (atCap) return atCap;
 
   try {
-    const student = await ctx.db.transaction(async (tx) => {
-      const txCtx: TenantContext = { ...ctx, db: tx as unknown as typeof ctx.db };
+    const student = await withTransaction(ctx, async (txCtx) => {
       const created = await students.createStudent(txCtx, {
         firstName: data.firstName,
         lastName: data.lastName,

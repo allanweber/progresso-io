@@ -1,6 +1,4 @@
-import { eq } from "drizzle-orm";
-
-import { db, schema, type DB } from "@/db";
+import { db, type DB } from "@/db";
 import type { InvoiceReminderChannel } from "@/db/schema";
 import { addDays, daysBetween, todayYmd } from "@/lib/calendar";
 import { formatBRL } from "@/lib/billing";
@@ -8,7 +6,7 @@ import { sendInvoiceDueEmail } from "@/lib/email";
 import { normalizePhone } from "@/lib/phone";
 import { renderTemplate } from "@/lib/whatsapp-inbox";
 import { getWhatsAppProvider } from "@/lib/whatsapp-provider";
-import { billing, plans, whatsapp } from "@/server/dal";
+import { billing, clinics, plans, whatsapp } from "@/server/dal";
 import { logger } from "@/server/observability";
 import { renderInvoicePdf } from "@/server/invoice-pdf";
 import type { TenantContext } from "@/server/tenant";
@@ -51,22 +49,6 @@ function duePhrase(dueDate: string, today: string): string {
   return late === 1 ? "venceu há 1 dia" : `venceu há ${late} dias`;
 }
 
-/** The clinic + its owner, the identity every reminder is attributed to. */
-async function loadClinicOwner(database: DB, clinicId: string) {
-  const [row] = await database
-    .select({
-      clinicName: schema.clinic.name,
-      ownerUserId: schema.clinic.ownerUserId,
-      whatsapp: schema.clinic.whatsapp,
-      ownerName: schema.user.name,
-      ownerEmail: schema.user.email,
-    })
-    .from(schema.clinic)
-    .innerJoin(schema.user, eq(schema.user.id, schema.clinic.ownerUserId))
-    .where(eq(schema.clinic.id, clinicId));
-  return row ?? null;
-}
-
 export async function runInvoiceReminders(
   appUrl: string,
   database: DB = db,
@@ -86,7 +68,7 @@ export async function runInvoiceReminders(
 
   for (const candidate of candidates) {
     try {
-      const owner = await loadClinicOwner(database, candidate.clinicId);
+      const owner = await clinics.getOwnerContact(database, candidate.clinicId);
       if (!owner) continue;
 
       const ctx: TenantContext = {

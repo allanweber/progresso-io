@@ -8,6 +8,14 @@ A coaching platform where coaches in a clinic prescribe workouts and diets to th
 Sending a WhatsApp message by opening it, already written, in the coach's own WhatsApp through a `wa.me` link. The coach presses send, so the app knows it was opened, not that it was delivered.
 _Avoid_: Sent, delivered, automatic sending
 
+**Gated send**:
+The one path for a WhatsApp template to an aluno. It checks the plan, the phone, the modality, and the template. If one check fails, it rejects the send and gives the reason.
+_Avoid_: Notify, template send
+
+**Automation runner**:
+The daily job loop over the clinics that can receive a WhatsApp automation. It skips a clinic without WhatsApp on the plan. A job can also select only the clinics with the check-in reminder on for the day.
+_Avoid_: Cron loop, scheduler
+
 ## Onboarding
 
 **Student admission**:

@@ -1,7 +1,7 @@
 import { and, eq, isNull, ne } from "drizzle-orm";
 
 import { type DB, schema } from "@/db";
-import type { Clinic, Plan } from "@/db/schema";
+import type { Clinic, FeedbackFrequency, Plan, Weekday } from "@/db/schema";
 import {
   canUseBrandedPortal,
   type ClinicPublicBrandingDto,
@@ -84,6 +84,48 @@ export async function getClinicOwner(
     .from(schema.clinic)
     .where(eq(schema.clinic.id, clinicId));
   return row?.ownerUserId ?? null;
+}
+
+export type AutomationClinic = {
+  id: string;
+  ownerUserId: string;
+  frequency: FeedbackFrequency;
+};
+
+export async function listAutomationClinics(
+  db: DB,
+  filter: { checkinReminderOn?: Weekday } = {},
+): Promise<AutomationClinic[]> {
+  return db
+    .select({
+      id: schema.clinic.id,
+      ownerUserId: schema.clinic.ownerUserId,
+      frequency: schema.clinic.feedbackFrequency,
+    })
+    .from(schema.clinic)
+    .where(
+      filter.checkinReminderOn
+        ? and(
+            eq(schema.clinic.feedbackPreferredDay, filter.checkinReminderOn),
+            eq(schema.clinic.feedbackWhatsappReminder, true),
+          )
+        : undefined,
+    );
+}
+
+export async function getOwnerContact(db: DB, clinicId: string) {
+  const [row] = await db
+    .select({
+      clinicName: schema.clinic.name,
+      ownerUserId: schema.clinic.ownerUserId,
+      whatsapp: schema.clinic.whatsapp,
+      ownerName: schema.user.name,
+      ownerEmail: schema.user.email,
+    })
+    .from(schema.clinic)
+    .innerJoin(schema.user, eq(schema.user.id, schema.clinic.ownerUserId))
+    .where(eq(schema.clinic.id, clinicId));
+  return row ?? null;
 }
 
 /* -------------------------------------------------------------------------- */

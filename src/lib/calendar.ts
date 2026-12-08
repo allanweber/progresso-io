@@ -235,6 +235,11 @@ export const WEEKDAY_INDEX: Record<Weekday, number> = {
   saturday: 6,
 };
 
+export function weekdayNameOf(ymd: string): Weekday {
+  const index = weekdayOf(ymd);
+  return (Object.keys(WEEKDAY_INDEX) as Weekday[]).find((w) => WEEKDAY_INDEX[w] === index)!;
+}
+
 /** The first `YYYY-MM-DD` on/after `ymd` that falls on `weekdayIndex`. */
 export function snapToWeekday(ymd: string, weekdayIndex: number): string {
   const diff = (weekdayIndex - weekdayOf(ymd) + 7) % 7;
@@ -258,7 +263,7 @@ export type CheckinDueInput = {
   frequency: FeedbackFrequency;
 };
 
-export type CheckinDue = { date: string; overdue: boolean };
+export type CheckinDue = { date: string; overdue: boolean; daysOverdue: number };
 
 /**
  * The next check-in due date for one student: their last check-in (or, with no
@@ -273,11 +278,12 @@ export type CheckinDue = { date: string; overdue: boolean };
 export function computeCheckinDue(input: CheckinDueInput): CheckinDue {
   const step = FREQUENCY_DAYS[input.frequency];
   const base = input.lastCheckinDate ?? input.createdDate;
-  let due = addDays(base, step);
-  if (due >= input.today) return { date: due, overdue: false };
+  const firstDue = addDays(base, step);
+  if (firstDue >= input.today) return { date: firstDue, overdue: false, daysOverdue: 0 };
   // Overdue: advance by whole intervals (preserving the weekday) into the future.
+  let due = firstDue;
   while (due < input.today) due = addDays(due, step);
-  return { date: due, overdue: true };
+  return { date: due, overdue: true, daysOverdue: daysBetween(firstDue, input.today) };
 }
 
 /* ----------------------------- view helpers ------------------------------- */

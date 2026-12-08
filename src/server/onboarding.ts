@@ -4,7 +4,6 @@ import { effectivePlanOf } from "@/lib/plans";
 import {
   clinics,
   invitations,
-  plans,
   students,
   studentAnamneses,
   whatsapp,
@@ -125,15 +124,11 @@ export async function sendAnamnesisInvite(
   // the template path so it lands in the coach's WhatsApp inbox as a
   // conversation like every other automation. Keeps the "anamnesis_fill" outbox
   // kind the intake e2e reads.
-  if (await plans.canUseWhatsapp(ctx)) {
-    await whatsapp.sendTemplateToStudent(
-      ctx,
-      studentId,
-      "anamnesis_welcome",
-      { nome: student.firstName, link: fillUrl },
-      "anamnesis_fill",
-    );
-  }
+  await whatsapp.sendToStudent(ctx, studentId, {
+    key: "anamnesis_welcome",
+    vars: { nome: student.firstName, link: fillUrl },
+    outboxKind: "anamnesis_fill",
+  });
 
   logger.info("student.anamnesis_invite_sent", { studentId });
   return { ok: true };
@@ -182,15 +177,11 @@ export async function sendPortalInvite(
   // goes through the `welcome_access` template (base or clinic override) so it
   // also lands in the coach's inbox; the outbox keeps the "invite" kind the
   // invite→accept e2e reads.
-  if (await plans.canUseWhatsapp(ctx)) {
-    await whatsapp.sendTemplateToStudent(
-      ctx,
-      studentId,
-      "welcome_access",
-      { nome: student.firstName, link: portalUrl },
-      "invite",
-    );
-  }
+  await whatsapp.sendToStudent(ctx, studentId, {
+    key: "welcome_access",
+    vars: { nome: student.firstName, link: portalUrl },
+    outboxKind: "invite",
+  });
 
   logger.info("student.portal_invite_sent", { studentId });
   return { ok: true };
