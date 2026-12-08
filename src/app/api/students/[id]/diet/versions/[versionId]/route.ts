@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 
 import { studentDiets } from "@/server/dal";
 import { withCoach } from "@/server/guard";
-import { apiError, isUuid, notFound } from "@/server/api";
+import { prescriptionFailure } from "@/server/prescription-response";
+import { isUuid, notFound } from "@/server/api";
 
 /**
  * A single published version of a student's diet.
@@ -52,14 +53,8 @@ export const DELETE = withCoach<Params>(
       versionId,
     );
     if (!result.ok) {
-      if (result.reason === "current") {
-        return apiError(
-          "A versão atual da dieta do aluno não pode ser excluída. Publique outra versão ou arquive esta dieta antes.",
-          409,
-        );
-      }
-      return notFound("Versão não encontrada.");
+      return prescriptionFailure("diet", result.reason, "Versão não encontrada.");
     }
-    return NextResponse.json({ ok: true, deletedDiet: result.deletedDiet });
+    return NextResponse.json({ ok: true, deletedDiet: result.deletedPrescription });
   },
 );

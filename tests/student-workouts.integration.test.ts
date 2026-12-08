@@ -243,7 +243,7 @@ describe("student workout DAL", () => {
         studentA,
         archived.versions[0].versionId,
       ),
-    ).toEqual({ ok: true, deletedWorkout: false });
+    ).toEqual({ ok: true, deletedPrescription: false });
     let state = await studentWorkouts.getStudentWorkoutState(coachA, studentA);
     expect(
       state!.history.find((h) => h.workoutId === archived.workoutId)!.versions,
@@ -256,7 +256,7 @@ describe("student workout DAL", () => {
         studentA,
         archived.versions[1].versionId,
       ),
-    ).toEqual({ ok: true, deletedWorkout: true });
+    ).toEqual({ ok: true, deletedPrescription: true });
     state = await studentWorkouts.getStudentWorkoutState(coachA, studentA);
     expect(
       state!.history.some((h) => h.workoutId === archived.workoutId),

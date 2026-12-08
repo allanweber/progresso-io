@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { dietFormSchema } from "@/lib/diets";
 import { studentDiets } from "@/server/dal";
 import {
-  apiError,
   isUuid,
   notFound,
   readJson,
@@ -11,6 +10,7 @@ import {
 } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
+import { prescriptionFailure } from "@/server/prescription-response";
 import { sendPortalInviteOnFirstPrescription } from "@/server/onboarding";
 import { notifyDietPublished } from "@/server/whatsapp-automations";
 
@@ -36,28 +36,18 @@ export const POST = withCoach<Params>(
 
     const result = await studentDiets.publishDraft(ctx, id, parsed.data);
     if (!result.ok) {
-      switch (result.reason) {
-        case "invalid_food":
-          return apiError("Um dos alimentos da dieta é inválido.", 422);
-        case "empty":
-          return apiError(
-            "Adicione ao menos um alimento antes de publicar.",
-            422,
-          );
-        default:
-          return notFound("Nenhum rascunho em aberto.");
-      }
+      return prescriptionFailure("diet", result.reason, "Nenhum rascunho em aberto.");
     }
     // The draft matched what is already published: it was closed, no version was
     // numbered, and the aluno has nothing new to be told about.
     if (result.unchanged) {
       logger.info("student-diet.publish-unchanged", {
         studentId: id,
-        dietId: result.dietId,
+        dietId: result.prescriptionId,
         version: result.version,
       });
       return NextResponse.json({
-        dietId: result.dietId,
+        dietId: result.prescriptionId,
         version: result.version,
         unchanged: true,
       });
@@ -65,7 +55,7 @@ export const POST = withCoach<Params>(
 
     logger.info("student-diet.published", {
       studentId: id,
-      dietId: result.dietId,
+      dietId: result.prescriptionId,
       version: result.version,
     });
 
@@ -77,7 +67,7 @@ export const POST = withCoach<Params>(
     await notifyDietPublished(ctx, id);
 
     return NextResponse.json({
-      dietId: result.dietId,
+      dietId: result.prescriptionId,
       version: result.version,
       unchanged: false,
     });

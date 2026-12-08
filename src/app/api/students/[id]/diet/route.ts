@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { studentDietCreateActionSchema } from "@/lib/student-diets";
 import { studentDiets } from "@/server/dal";
 import {
-  apiError,
   isUuid,
   notFound,
   readJson,
@@ -11,6 +10,7 @@ import {
 } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
+import { prescriptionFailure } from "@/server/prescription-response";
 
 /**
  * The student's diet state (current published version + in-flight draft +
@@ -57,24 +57,15 @@ export const POST = withCoach<Params>(
           : await studentDiets.editActive(ctx, id);
 
     if (!result.ok) {
-      switch (result.reason) {
-        case "has_draft":
-          return apiError("Já existe um rascunho em aberto.", 409);
-        case "invalid_food":
-          return apiError("Um dos alimentos da dieta é inválido.", 422);
-        case "no_active":
-          return apiError("Não há dieta ativa para editar.", 409);
-        default:
-          return notFound("Aluno ou dieta não encontrado.");
-      }
+      return prescriptionFailure("diet", result.reason, "Aluno ou dieta não encontrado.");
     }
     logger.info("student-diet.draft.created", {
       studentId: id,
-      dietId: result.dietId,
+      dietId: result.prescriptionId,
       kind: action.kind,
     });
     return NextResponse.json(
-      { dietId: result.dietId, versionId: result.versionId },
+      { dietId: result.prescriptionId, versionId: result.versionId },
       { status: 201 },
     );
   },

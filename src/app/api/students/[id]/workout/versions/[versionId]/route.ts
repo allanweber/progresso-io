@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { studentWorkouts } from "@/server/dal";
-import { apiError, isUuid, notFound } from "@/server/api";
+import { isUuid, notFound } from "@/server/api";
 import { withCoach } from "@/server/guard";
+import { prescriptionFailure } from "@/server/prescription-response";
 
 /**
  * A single published version of a student's workout.
@@ -55,17 +56,11 @@ export const DELETE = withCoach<Params>(
       versionId,
     );
     if (!result.ok) {
-      if (result.reason === "current") {
-        return apiError(
-          "A versão atual do treino do aluno não pode ser excluída. Publique outra versão ou arquive este treino antes.",
-          409,
-        );
-      }
-      return notFound("Versão não encontrada.");
+      return prescriptionFailure("workout", result.reason, "Versão não encontrada.");
     }
     return NextResponse.json({
       ok: true,
-      deletedWorkout: result.deletedWorkout,
+      deletedWorkout: result.deletedPrescription,
     });
   },
 );

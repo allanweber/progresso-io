@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { workoutFormSchema } from "@/lib/workouts";
 import { studentWorkouts } from "@/server/dal";
 import {
-  apiError,
   isUuid,
   notFound,
   readJson,
@@ -11,6 +10,7 @@ import {
 } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
+import { prescriptionFailure } from "@/server/prescription-response";
 
 /**
  * The in-flight draft of a student's workout: save it (whole tree) or discard
@@ -32,17 +32,14 @@ export const PUT = withCoach<Params>(
 
     const result = await studentWorkouts.saveDraft(ctx, id, parsed.data);
     if (!result.ok) {
-      if (result.reason === "invalid_exercise") {
-        return apiError("Um dos exercícios do treino é inválido.", 422);
-      }
-      return notFound("Nenhum rascunho em aberto.");
+      return prescriptionFailure("workout", result.reason, "Nenhum rascunho em aberto.");
     }
     logger.info("student-workout.draft.saved", {
       studentId: id,
-      workoutId: result.workoutId,
+      workoutId: result.prescriptionId,
     });
     return NextResponse.json({
-      workoutId: result.workoutId,
+      workoutId: result.prescriptionId,
       versionId: result.versionId,
     });
   },

@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { saveWorkoutAsTemplateSchema } from "@/lib/student-workouts";
 import { studentWorkouts } from "@/server/dal";
 import {
-  apiError,
   isUuid,
   notFound,
   readJson,
@@ -11,6 +10,7 @@ import {
 } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
+import { prescriptionFailure } from "@/server/prescription-response";
 
 /**
  * Exports a student's workout version to the clinic's template catalog (a new
@@ -36,10 +36,7 @@ export const POST = withCoach<Params>(
       parsed.data.versionId,
     );
     if (!result.ok) {
-      if (result.reason === "invalid_exercise") {
-        return apiError("Um dos exercícios do treino é inválido.", 422);
-      }
-      return notFound("Nenhuma versão para salvar como modelo.");
+      return prescriptionFailure("workout", result.reason, "Nenhuma versão para salvar como modelo.");
     }
     logger.info("student-workout.saved-as-template", {
       studentId: id,

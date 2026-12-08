@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { studentWorkoutCreateActionSchema } from "@/lib/student-workouts";
 import { studentWorkouts } from "@/server/dal";
 import {
-  apiError,
   isUuid,
   notFound,
   readJson,
@@ -11,6 +10,7 @@ import {
 } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
+import { prescriptionFailure } from "@/server/prescription-response";
 
 /**
  * The student's workout state (current published version + in-flight draft +
@@ -57,24 +57,15 @@ export const POST = withCoach<Params>(
           : await studentWorkouts.editActive(ctx, id);
 
     if (!result.ok) {
-      switch (result.reason) {
-        case "has_draft":
-          return apiError("Já existe um rascunho em aberto.", 409);
-        case "invalid_exercise":
-          return apiError("Um dos exercícios do treino é inválido.", 422);
-        case "no_active":
-          return apiError("Não há treino ativo para editar.", 409);
-        default:
-          return notFound("Aluno ou treino não encontrado.");
-      }
+      return prescriptionFailure("workout", result.reason, "Aluno ou treino não encontrado.");
     }
     logger.info("student-workout.draft.created", {
       studentId: id,
-      workoutId: result.workoutId,
+      workoutId: result.prescriptionId,
       kind: action.kind,
     });
     return NextResponse.json(
-      { workoutId: result.workoutId, versionId: result.versionId },
+      { workoutId: result.prescriptionId, versionId: result.versionId },
       { status: 201 },
     );
   },

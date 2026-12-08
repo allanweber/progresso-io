@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { dietFormSchema } from "@/lib/diets";
 import { studentDiets } from "@/server/dal";
 import {
-  apiError,
   isUuid,
   notFound,
   readJson,
@@ -11,6 +10,7 @@ import {
 } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
+import { prescriptionFailure } from "@/server/prescription-response";
 
 /**
  * The in-flight draft of a student's diet: save it (whole tree) or discard it.
@@ -32,13 +32,10 @@ export const PUT = withCoach<Params>(
 
     const result = await studentDiets.saveDraft(ctx, id, parsed.data);
     if (!result.ok) {
-      if (result.reason === "invalid_food") {
-        return apiError("Um dos alimentos da dieta é inválido.", 422);
-      }
-      return notFound("Nenhum rascunho em aberto.");
+      return prescriptionFailure("diet", result.reason, "Nenhum rascunho em aberto.");
     }
-    logger.info("student-diet.draft.saved", { studentId: id, dietId: result.dietId });
-    return NextResponse.json({ dietId: result.dietId, versionId: result.versionId });
+    logger.info("student-diet.draft.saved", { studentId: id, dietId: result.prescriptionId });
+    return NextResponse.json({ dietId: result.prescriptionId, versionId: result.versionId });
   },
 );
 

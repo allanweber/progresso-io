@@ -368,7 +368,7 @@ describe("student diets DAL", () => {
         studentA,
         archived.versions[0].versionId,
       ),
-    ).toEqual({ ok: true, deletedDiet: false });
+    ).toEqual({ ok: true, deletedPrescription: false });
     let state = await studentDiets.getStudentDietState(ctxA, studentA);
     expect(
       state!.history.find((h) => h.dietId === archived.dietId)!.versions,
@@ -381,7 +381,7 @@ describe("student diets DAL", () => {
         studentA,
         archived.versions[1].versionId,
       ),
-    ).toEqual({ ok: true, deletedDiet: true });
+    ).toEqual({ ok: true, deletedPrescription: true });
     state = await studentDiets.getStudentDietState(ctxA, studentA);
     expect(state!.history.some((h) => h.dietId === archived.dietId)).toBe(false);
     // The aluno's current diet is untouched throughout.
