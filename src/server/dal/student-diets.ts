@@ -207,12 +207,29 @@ export async function hydrateStructure(
   ctx: TenantContext,
   structure: DietStructure,
 ): Promise<DietTree> {
-  const foods = await selectFoods(ctx, referencedFoodIds(structure));
-  const itemFoodIds = [
-    ...new Set(structure.meals.flatMap((m) => m.items.map((it) => it.foodId))),
-  ];
-  const catalogByFood = await loadCatalogSubstitutes(ctx, itemFoodIds);
+  const [tree] = await hydrateStructures(ctx, [structure]);
+  return tree;
+}
 
+async function hydrateStructures(
+  ctx: TenantContext,
+  structures: DietStructure[],
+): Promise<DietTree[]> {
+  const ids = [...new Set(structures.flatMap(referencedFoodIds))];
+  const [foods, catalogByFood] = await Promise.all([
+    selectFoods(ctx, ids),
+    loadCatalogSubstitutes(ctx, ids),
+  ]);
+  return structures.map((structure) =>
+    treeFrom(structure, foods, catalogByFood),
+  );
+}
+
+function treeFrom(
+  structure: DietStructure,
+  foods: Map<string, FoodRow>,
+  catalogByFood: Map<string, DietFoodSubstituteDto[]>,
+): DietTree {
   const lineFor = (ref: StructFoodRef): TreeFoodLine => {
     const f = foods.get(ref.foodId);
     return f
@@ -283,29 +300,24 @@ function structureHasItems(structure: DietStructure): boolean {
   return structure.meals.some((m) => m.items.length > 0);
 }
 
-/** Rebuilds a `DietWriteInput` from a stored tree (for save-as-template). */
-function treeToWriteInput(name: string, tree: DietTree): DietWriteInput {
+function templateFrom(name: string, structure: DietStructure): DietWriteInput {
   return {
     name,
     notes: null,
-    meals: tree.meals.map((m) => ({
+    meals: structure.meals.map((m) => ({
       name: m.name,
       time: m.time,
       items: m.items.map((it) => ({
         foodId: it.foodId,
         grams: it.grams,
-        measureLabel: it.measureLabel,
-        measureGrams: it.measureGrams,
-        substitutes: it.substitutes.map((s) => ({
-          foodId: s.foodId,
-          grams: s.grams,
-          measureLabel: s.measureLabel,
-          measureGrams: s.measureGrams,
-        })),
+        measureLabel: it.measureLabel ?? null,
+        measureGrams: it.measureGrams ?? null,
+        substitutes: [],
       })),
     })),
   };
 }
+
 type DietBody = { tree: DietStructure; notes: string | null };
 
 function bodyFromInput(input: Pick<DietWriteInput, "meals" | "notes">): DietBody {
@@ -335,14 +347,17 @@ export const lifecycle = createPrescriptionLifecycle<
     const detail = await getDiet(ctx, templateId);
     return detail ? { name: detail.name, body: bodyFromInput(detail) } : null;
   },
-  async saveAsTemplate(ctx, name, content) {
-    const res = await createDiet(ctx, treeToWriteInput(name, content.tree));
+  async saveAsTemplate(ctx, name, body) {
+    const res = await createDiet(ctx, templateFrom(name, body.tree));
     return res.ok ? res.id : null;
   },
-  hydrate: (ctx, bodies) =>
-    Promise.all(
-      bodies.map(async (b) => ({ notes: b.notes, tree: await hydrateStructure(ctx, b.tree) })),
-    ),
+  async hydrate(ctx, bodies) {
+    const trees = await hydrateStructures(
+      ctx,
+      bodies.map((b) => b.tree),
+    );
+    return bodies.map((b, i) => ({ notes: b.notes, tree: trees[i] }));
+  },
   newParent: ({ clinicId, studentId, name, sourceId }) => ({
     clinicId,
     studentId,

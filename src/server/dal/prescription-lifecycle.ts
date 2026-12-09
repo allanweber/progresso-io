@@ -65,7 +65,7 @@ export type PrescriptionAdapter<
   saveAsTemplate(
     ctx: TenantContext,
     name: string,
-    content: C,
+    body: B,
   ): Promise<string | null>;
   hydrate(ctx: TenantContext, bodies: B[]): Promise<C[]>;
   newParent(values: {
@@ -161,15 +161,15 @@ export function createPrescriptionLifecycle<
     return row ? { parent: row.parent, version: stored(row.version) } : null;
   }
 
-  async function findActiveId(
+  async function findActive(
     ctx: TenantContext,
     studentId: string,
-  ): Promise<string | null> {
+  ): Promise<{ id: string; name: string } | null> {
     const [row] = await ctx.db
-      .select({ id: t.parent.id })
+      .select({ id: t.parent.id, name: t.parent.name })
       .from(t.parent)
       .where(and(ownedBy(ctx, studentId), eq(t.parent.status, "active")));
-    return row?.id ?? null;
+    return row ?? null;
   }
 
   async function latestPublished(
@@ -269,6 +269,16 @@ export function createPrescriptionLifecycle<
     return { ok: true, prescriptionId: parent.id, versionId };
   }
 
+  async function hydrateSlots(
+    ctx: TenantContext,
+    slots: (StoredVersion<B> | undefined)[],
+  ): Promise<(C | undefined)[]> {
+    const bodies = slots.flatMap((v) => (v ? [adapter.fromStored(v)] : []));
+    const contents = await adapter.hydrate(ctx, bodies);
+    let next = 0;
+    return slots.map((v) => (v ? contents[next++] : undefined));
+  }
+
   async function getState(
     ctx: TenantContext,
     studentId: string,
@@ -320,20 +330,15 @@ export function createPrescriptionLifecycle<
       ? publishedByParent.get(active.id)?.[0]
       : undefined;
 
-    const toHydrate = [draftRow?.version, currentVersion].filter(
-      (v): v is StoredVersion<B> => v !== undefined,
-    );
-    const hydrated = await adapter.hydrate(
-      ctx,
-      toHydrate.map((v) => adapter.fromStored(v)),
-    );
-    const contentOf = (version: StoredVersion<B>) =>
-      hydrated[toHydrate.indexOf(version)];
+    const [draftContent, currentContent] = await hydrateSlots(ctx, [
+      draftRow?.version,
+      currentVersion,
+    ]);
 
     const draft: PrescriptionDraftDto<C> | null =
-      draftRow && draftParent
+      draftRow && draftParent && draftContent
         ? {
-            ...contentOf(draftRow.version),
+            ...draftContent,
             prescriptionId: draftParent.id,
             name: draftParent.name,
             versionId: draftRow.version.id,
@@ -362,8 +367,8 @@ export function createPrescriptionLifecycle<
       activeId: active?.id ?? null,
       draft,
       current:
-        active && currentVersion
-          ? published(active, currentVersion, contentOf(currentVersion))
+        active && currentVersion && currentContent
+          ? published(active, currentVersion, currentContent)
           : null,
       history,
     };
@@ -417,15 +422,15 @@ export function createPrescriptionLifecycle<
     studentId: string,
   ): Promise<PrescriptionWriteResult> {
     return openDraft(ctx, studentId, async (txCtx) => {
-      const activeId = await findActiveId(txCtx, studentId);
-      if (!activeId) return { ok: false, reason: "no_active" };
-      const latest = await latestPublished(txCtx, activeId);
+      const active = await findActive(txCtx, studentId);
+      if (!active) return { ok: false, reason: "no_active" };
+      const latest = await latestPublished(txCtx, active.id);
       const versionId = await insertVersion(
         txCtx,
-        activeId,
+        active.id,
         latest ? adapter.fromStored(latest) : adapter.blank,
       );
-      return { ok: true, prescriptionId: activeId, versionId };
+      return { ok: true, prescriptionId: active.id, versionId };
     });
   }
 
@@ -582,24 +587,30 @@ export function createPrescriptionLifecycle<
     });
   }
 
+  async function templateSource(
+    ctx: TenantContext,
+    studentId: string,
+    versionId?: string,
+  ) {
+    if (versionId) return findPublished(ctx, studentId, versionId);
+    const active = await findActive(ctx, studentId);
+    const version = active ? await latestPublished(ctx, active.id) : null;
+    return active && version ? { parent: active, version } : null;
+  }
+
   async function saveAsTemplate(
     ctx: TenantContext,
     studentId: string,
     versionId?: string,
   ): Promise<SaveAsTemplateResult> {
-    let sourceVersionId = versionId;
-    if (!sourceVersionId) {
-      const activeId = await findActiveId(ctx, studentId);
-      sourceVersionId = activeId
-        ? (await latestPublished(ctx, activeId))?.id
-        : undefined;
-    }
-    const source = sourceVersionId
-      ? await getVersion(ctx, studentId, sourceVersionId)
-      : null;
+    const source = await templateSource(ctx, studentId, versionId);
     if (!source) return NOT_FOUND;
 
-    const id = await adapter.saveAsTemplate(ctx, source.name, source);
+    const id = await adapter.saveAsTemplate(
+      ctx,
+      source.parent.name,
+      adapter.fromStored(source.version),
+    );
     return id ? { ok: true, id } : { ok: false, reason: "invalid_item" };
   }
 

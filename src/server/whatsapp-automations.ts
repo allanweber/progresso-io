@@ -8,7 +8,7 @@ import {
 } from "@/lib/calendar";
 import { CHECKIN_PERIODO, type TemplateVars } from "@/lib/whatsapp-inbox";
 import {
-  delivered,
+  countDelivered,
   eachStudent,
   runForWhatsappClinics,
 } from "@/server/automation-runner";
@@ -36,13 +36,16 @@ import type { TenantContext } from "@/server/tenant";
 async function notifyStudent(
   ctx: TenantContext,
   studentId: string,
-  key: string,
+  key: string | (() => Promise<string>),
   vars: TemplateVars = {},
 ): Promise<void> {
   try {
-    await whatsapp.sendToStudent(ctx, studentId, { key, vars });
+    await whatsapp.sendToStudent(ctx, studentId, {
+      key: typeof key === "string" ? key : await key(),
+      vars,
+    });
   } catch (error) {
-    logger.error("whatsapp.event_notify_failed", { err: error, studentId, key });
+    logger.error("whatsapp.event_notify_failed", { err: error, studentId });
   }
 }
 
@@ -64,20 +67,16 @@ export function notifyDietPublished(
 }
 
 /** Notifies the student a new workout was published (points them to the portal). */
-export async function notifyWorkoutPublished(
+export function notifyWorkoutPublished(
   ctx: TenantContext,
   studentId: string,
 ): Promise<void> {
-  try {
+  return notifyStudent(ctx, studentId, async () => {
     const student = await students.getStudent(ctx, studentId);
-    await notifyStudent(
-      ctx,
-      studentId,
-      student?.usesOpenGym ? "workout_published_opengym" : "workout_published",
-    );
-  } catch (error) {
-    logger.error("whatsapp.event_notify_failed", { err: error, studentId });
-  }
+    return student?.usesOpenGym
+      ? "workout_published_opengym"
+      : "workout_published";
+  });
 }
 
 /**
@@ -135,9 +134,7 @@ export async function runCheckinReminders(
             periodo: CHECKIN_PERIODO[frequency],
           },
         });
-        if (delivered("checkin_reminder", student.id, result)) {
-          remindersSent += 1;
-        }
+        remindersSent += countDelivered("checkin_reminder", student.id, result);
       });
     },
   );

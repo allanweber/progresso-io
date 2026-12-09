@@ -52,13 +52,12 @@ export async function eachStudent<S extends { id: string }>(
   }
 }
 
-export function delivered(
+export function countDelivered(
   job: string,
   studentId: string,
   result: SendToStudentResult,
-): boolean {
-  if (!result.ok) {
-    logger.info(`${job}.skipped`, { studentId, reason: result.reason });
-  }
-  return result.ok;
+): 0 | 1 {
+  if (result.ok) return 1;
+  logger.info(`${job}.skipped`, { studentId, reason: result.reason });
+  return 0;
 }

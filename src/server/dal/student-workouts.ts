@@ -198,10 +198,11 @@ export const lifecycle = createPrescriptionLifecycle<
       body: bodyFromInput(detailToInput(detail)),
     };
   },
-  async saveAsTemplate(ctx, name, content) {
+  async saveAsTemplate(ctx, name, body) {
+    const sessions = await hydrateStructure(ctx, body.tree);
     const res = await createWorkout(
       ctx,
-      detailToInput({ ...content, name }),
+      detailToInput({ name, notes: body.notes, cardio: body.cardio, sessions }),
     );
     return res.ok ? res.id : null;
   },

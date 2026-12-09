@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { DB } from "@/db";
 import * as schema from "@/db/schema";
 import type { TenantContext } from "@/server/tenant";
-import { studentPortal, studentWorkouts } from "@/server/dal";
+import { studentPortal, studentWorkouts, workouts } from "@/server/dal";
 import type { WorkoutWriteInput } from "@/server/dal/workouts";
 import type { WorkoutReps } from "@/lib/workouts";
 
@@ -193,6 +193,20 @@ describe("student workout DAL", () => {
     const names = version!.sessions[0].exercises[0].substitutes.map((s) => s.name);
     expect(names).toContain("Triceps corda"); // custom
     expect(names).toContain("Crucifixo"); // live library
+  });
+
+  it("saves the current workout as a template with its own substitutes only", async () => {
+    const res = await studentWorkouts.lifecycle.saveAsTemplate(coachA, studentA);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const template = await workouts.getWorkout(coachA, res.id);
+    expect(template!.name).toBe("Hipertrofia");
+    const ex = template!.sessions[0].exercises[0];
+    expect(ex).toMatchObject({ exerciseId: supino, sets: 4, load: "40 kg", technique: "dropset" });
+    expect(ex.substitutes.filter((s) => s.source === "custom")).toEqual([
+      expect.objectContaining({ exerciseId: triceps, note: "ombro sensível" }),
+    ]);
   });
 
   it("edits the active workout into a new version and archives on a new workout", async () => {

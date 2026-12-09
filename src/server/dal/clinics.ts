@@ -141,20 +141,20 @@ export async function getOwnerContact(db: DB, clinicId: string) {
 /* -------------------------------------------------------------------------- */
 
 /** The current tenant's clinic. */
-export async function lockClinic(ctx: TenantContext): Promise<void> {
-  await ctx.db
-    .select({ id: schema.clinic.id })
-    .from(schema.clinic)
-    .where(eq(schema.clinic.id, ctx.clinicId))
-    .for("update");
-}
-
 export async function getClinic(ctx: TenantContext): Promise<Clinic | null> {
   const [clinic] = await ctx.db
     .select()
     .from(schema.clinic)
     .where(eq(schema.clinic.id, ctx.clinicId));
   return clinic ?? null;
+}
+
+export async function lockClinic(ctx: TenantContext): Promise<void> {
+  await ctx.db
+    .select({ id: schema.clinic.id })
+    .from(schema.clinic)
+    .where(eq(schema.clinic.id, ctx.clinicId))
+    .for("update");
 }
 
 const BRANDING_FIELDS = [

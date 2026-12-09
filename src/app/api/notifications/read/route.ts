@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 
 import { z } from "@/lib/validation";
 import { notifications } from "@/server/dal";
-import { readJson, validationError } from "@/server/api";
 import { withCoach } from "@/server/guard";
 
 const readBodySchema = z.object({
@@ -11,13 +10,10 @@ const readBodySchema = z.object({
 
 export const POST = withCoach(
   "notifications.markRead",
-  async ({ request, ctx }) => {
-    const body = await readJson(request);
-    const parsed = readBodySchema.safeParse(body.ok ? body.data : {});
-    if (!parsed.success) return validationError(parsed.error);
-
-    if (parsed.data.ids && parsed.data.ids.length > 0) {
-      await notifications.markRead(ctx, parsed.data.ids);
+  { body: readBodySchema },
+  async ({ ctx, body }) => {
+    if (body.ids && body.ids.length > 0) {
+      await notifications.markRead(ctx, body.ids);
     } else {
       await notifications.markAllRead(ctx);
     }
