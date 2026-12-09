@@ -10,12 +10,12 @@ import {
   ExerciseSearch,
   type PickedExercise,
 } from "@/components/workouts/exercise-search";
+import { ExercisePrescriptionFields } from "@/components/workouts/exercise-prescription-fields";
 import {
-  ExercisePrescriptionFields,
   newPrescription,
   type PrescriptionDefaults,
   type PrescriptionDraft,
-} from "@/components/workouts/exercise-prescription-fields";
+} from "@/lib/workout-draft";
 
 export type { PickedExercise };
 

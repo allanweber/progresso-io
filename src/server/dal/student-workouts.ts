@@ -18,9 +18,9 @@ import {
   loadExerciseCatalog,
   type ExerciseCatalog,
 } from "./workout-hydrate";
+import { detailToInput } from "@/lib/workouts";
 import {
   createWorkout,
-  detailToWriteInput,
   getWorkout,
   type WorkoutWriteInput,
 } from "./workouts";
@@ -195,13 +195,13 @@ export const lifecycle = createPrescriptionLifecycle<
     if (!detail) return null;
     return {
       name: detail.name,
-      body: bodyFromInput(detailToWriteInput(detail.name, detail.notes, detail.cardio, detail.sessions)),
+      body: bodyFromInput(detailToInput(detail)),
     };
   },
   async saveAsTemplate(ctx, name, content) {
     const res = await createWorkout(
       ctx,
-      detailToWriteInput(name, content.notes, content.cardio, content.sessions),
+      detailToInput({ ...content, name }),
     );
     return res.ok ? res.id : null;
   },

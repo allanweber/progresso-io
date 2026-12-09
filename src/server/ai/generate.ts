@@ -432,6 +432,7 @@ export async function generateWorkout(
   const write: WorkoutWriteInput = {
     name: plan.name,
     notes: plan.notes,
+    cardio: null,
     sessions: plan.sessions.map((s) => ({
       name: s.name,
       exercises: s.exercises.map((e) => ({

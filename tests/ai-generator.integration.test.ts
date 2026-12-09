@@ -1302,6 +1302,7 @@ describe("generateWorkout end to end", () => {
     await studentWorkouts.lifecycle.publishDraft(other.ctx, other.studentId, {
       name: "Treino atual",
       notes: null,
+      cardio: null,
       sessions: [
         {
           name: "Ficha A",

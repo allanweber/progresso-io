@@ -21,7 +21,6 @@ import {
 } from "@/components/workouts/workout-detail-view";
 import {
   WorkoutBuilder,
-  type WorkoutBuilderPayload,
 } from "@/components/workouts/workout-builder";
 import { AiGenerateButton } from "@/components/ai/ai-generate-button";
 import { OpenGymExportButton } from "@/components/workouts/opengym-export-button";
@@ -45,6 +44,7 @@ import type {
 import type {
   WorkoutDetailDto,
   WorkoutExerciseDto,
+  WorkoutFormValues,
   WorkoutListResponse,
 } from "@/lib/workouts";
 
@@ -206,14 +206,14 @@ export default function StudentWorkoutPage() {
   const draft = state.data?.draft ?? null;
   const history = state.data?.history ?? [];
 
-  async function saveDraft(payload: WorkoutBuilderPayload) {
+  async function saveDraft(payload: WorkoutFormValues) {
     await apiFetch(`/api/students/${id}/workout/draft`, {
       method: "PUT",
       body: JSON.stringify(payload),
     });
     await invalidate();
   }
-  async function publishDraft(payload: WorkoutBuilderPayload) {
+  async function publishDraft(payload: WorkoutFormValues) {
     // Publishing an untouched draft changes nothing for the aluno, so the API
     // closes it without numbering a version — say which of the two happened,
     // otherwise the editor just closes and the coach cannot tell.

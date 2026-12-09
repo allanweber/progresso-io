@@ -65,9 +65,6 @@ import {
 import {
   ExercisePrescriptionFields,
   hasPrescriptionDetails,
-  type CustomSubDraft,
-  type PrescriptionDefaults,
-  type PrescriptionDraft,
 } from "@/components/workouts/exercise-prescription-fields";
 import {
   NumberField,
@@ -75,7 +72,6 @@ import {
 } from "@/components/workouts/number-field";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import { fieldError } from "@/lib/form";
-import { CATEGORY_LABELS } from "@/lib/exercises";
 import {
   SESSION_FOCUS_SUGGESTIONS,
   SESSION_POSITION_SUGGESTIONS,
@@ -83,83 +79,32 @@ import {
   formatReps,
   formatRest,
   resolveSets,
-  workoutFormSchema,
   type WorkoutDetailDto,
+  type WorkoutFormValues,
   type WorkoutMutationResponse,
-  type WorkoutReps,
 } from "@/lib/workouts";
-import {
-  techniqueInfo,
-  type WorkoutTechnique,
-} from "@/lib/workout-techniques";
+import { techniqueInfo } from "@/lib/workout-techniques";
 import { TechniqueBadge } from "@/components/workouts/technique-icon";
 import {
   detachExercise,
+  emptyDraft,
+  forgetStoredDraft,
+  fromDetail,
+  groupMarks,
+  loadStoredDraft,
   moveExercise,
-  supersetGroupIds,
-} from "@/lib/workout-grouping";
+  newExerciseDraft,
+  newSession,
+  storeDraft,
+  validateDraft,
+  type ExerciseDraft,
+  type PrescriptionDefaults,
+  type PrescriptionDraft,
+  type SessionDraft,
+  type GroupMark,
+  type WorkoutShell,
+} from "@/lib/workout-draft";
 import { z } from "@/lib/validation";
-
-/* -------------------------------------------------------------------------- */
-/*  Draft model (client state)                                                 */
-/* -------------------------------------------------------------------------- */
-
-type ExerciseDraft = {
-  key: string;
-  exerciseId: string;
-  name: string;
-  code: string | null;
-  category: string;
-  thumbnail: string | null;
-  sets: number;
-  reps: WorkoutReps;
-  load: string;
-  rest: number;
-  technique: WorkoutTechnique | null;
-  linked: boolean;
-  note: string;
-  customSubstitutes: CustomSubDraft[];
-};
-
-type SessionDraft = {
-  key: string;
-  name: string;
-  exercises: ExerciseDraft[];
-  /**
-   * The ficha's séries/descanso padrão. Purely a client-side stamping tool: a
-   * newly added exercise is created from it and then owns its own values, so
-   * this never reaches the payload, the schema, or the aluno. `null` until the
-   * first exercise seeds it.
-   */
-  defaults: PrescriptionDefaults | null;
-};
-type Draft = {
-  name: string;
-  notes: string;
-  cardio: string;
-  sessions: SessionDraft[];
-};
-
-/** The whole-tree payload the builder emits on save (matches `workoutFormSchema`). */
-export type WorkoutBuilderPayload = {
-  name: string;
-  notes: string;
-  cardio: string;
-  sessions: {
-    name: string;
-    exercises: {
-      exerciseId: string;
-      sets: number;
-      reps: WorkoutReps;
-      load: string | null;
-      rest: number;
-      technique: WorkoutTechnique | null;
-      note: string | null;
-      groupId: string | null;
-      customSubstitutes: { exerciseId: string; note: string | null }[];
-    }[];
-  }[];
-};
 
 /**
  * Drives a server-persisted draft (a student's workout) instead of the default
@@ -167,94 +112,13 @@ export type WorkoutBuilderPayload = {
  * Publicar / Descartar and delegates persistence to these callbacks.
  */
 export type WorkoutBuilderAdapter = {
-  onSave: (payload: WorkoutBuilderPayload) => Promise<void>;
-  onPublish: (payload: WorkoutBuilderPayload) => Promise<void>;
+  onSave: (payload: WorkoutFormValues) => Promise<void>;
+  onPublish: (payload: WorkoutFormValues) => Promise<void>;
   onDiscard: () => Promise<void>;
   onCancel: () => void;
   saveLabel?: string;
   publishLabel?: string;
 };
-
-const newKey = () => crypto.randomUUID();
-
-/**
- * The most-repeated séries/descanso pair in a ficha — the padrão an existing
- * workout was evidently built on, recovered so the row means something the
- * moment a coach opens a treino they wrote weeks ago.
- */
-function inferDefaults(
-  exercises: { sets: number; rest: number }[],
-): PrescriptionDefaults | null {
-  if (exercises.length === 0) return null;
-  const tally = new Map<string, { value: PrescriptionDefaults; count: number }>();
-  for (const x of exercises) {
-    const key = `${x.sets}:${x.rest}`;
-    const hit = tally.get(key);
-    if (hit) hit.count += 1;
-    else tally.set(key, { value: { sets: x.sets, rest: x.rest }, count: 1 });
-  }
-  let best: { value: PrescriptionDefaults; count: number } | null = null;
-  for (const entry of tally.values()) {
-    if (!best || entry.count > best.count) best = entry;
-  }
-  return best ? best.value : null;
-}
-
-function initialDraft(workout?: WorkoutDetailDto): Draft {
-  if (!workout) return { name: "", notes: "", cardio: "", sessions: [] };
-  return {
-    name: workout.name,
-    notes: workout.notes ?? "",
-    cardio: workout.cardio ?? "",
-    sessions: workout.sessions.map((s) => ({
-      key: newKey(),
-      name: s.name,
-      defaults: inferDefaults(s.exercises),
-      exercises: s.exercises.map((x, i) => ({
-        key: newKey(),
-        linked: i > 0 && x.groupId !== null && x.groupId === s.exercises[i - 1].groupId,
-        exerciseId: x.exerciseId,
-        name: x.name,
-        code: x.code,
-        category: x.category ? CATEGORY_LABELS[x.category] : "",
-        thumbnail: x.image,
-        sets: x.sets,
-        reps: x.reps,
-        load: x.load ?? "",
-        rest: x.rest,
-        technique: x.technique,
-        note: x.note ?? "",
-        // Only the custom substitutes are editable; library ones are live.
-        customSubstitutes: x.substitutes
-          .filter((sub) => sub.source === "custom")
-          .map((sub) => ({
-            key: newKey(),
-            exerciseId: sub.exerciseId,
-            name: sub.name,
-            code: sub.code,
-            thumbnail: sub.image,
-            note: sub.note ?? "",
-          })),
-      })),
-    })),
-  };
-}
-
-type GroupMark = { position: number; total: number; above: string | null };
-
-function groupMarks(exercises: ExerciseDraft[]): (GroupMark | null)[] {
-  let n = 0;
-  const ids = supersetGroupIds(exercises, () => `g${n++}`);
-  return ids.map((id, i) => {
-    if (!id) return null;
-    const first = ids.indexOf(id);
-    return {
-      position: i - first + 1,
-      total: ids.lastIndexOf(id) - first + 1,
-      above: i > first ? exercises[i - 1].name : null,
-    };
-  });
-}
 
 const shellSchema = z.object({
   name: z
@@ -347,7 +211,7 @@ export function WorkoutBuilder({
   const [pending, setPending] = useState<null | "cancel" | "discard">(null);
 
   const [sessions, setSessions] = useState<SessionDraft[]>(
-    () => initialDraft(workout).sessions,
+    () => (workout ? fromDetail(workout) : emptyDraft()).sessions,
   );
   const [sessionErrors, setSessionErrors] = useState<Record<string, string>>({});
   const [recovered, setRecovered] = useState(false);
@@ -361,7 +225,7 @@ export function WorkoutBuilder({
   }, []);
 
   const mutation = useMutation({
-    mutationFn: (payload: unknown) =>
+    mutationFn: (payload: WorkoutFormValues) =>
       apiFetch<WorkoutMutationResponse>(
         mode === "create" ? "/api/workouts" : `/api/workouts/${workout!.id}`,
         {
@@ -371,11 +235,7 @@ export function WorkoutBuilder({
       ),
     onSuccess: (data) => {
       dirtyRef.current = false;
-      try {
-        localStorage.removeItem(storageKey);
-      } catch {
-        /* ignore */
-      }
+      forgetStoredDraft(storageKey);
       queryClient.invalidateQueries({ queryKey: ["workouts"] });
       queryClient.invalidateQueries({ queryKey: ["workout", data.workout.id] });
       router.push(`/coach/workouts/${data.workout.id}`);
@@ -396,83 +256,47 @@ export function WorkoutBuilder({
         await runAdapter("save");
         return;
       }
-      const payload = buildPayload(value);
+      const payload = checkedPayload(value);
       if (!payload) return;
-      const parsed = workoutFormSchema.safeParse(payload);
-      if (!parsed.success) {
-        setActionError(
-          "Não foi possível salvar o treino. Revise os campos destacados.",
-        );
-        return;
-      }
-      try {
-        await mutation.mutateAsync(parsed.data);
-      } catch {
-        /* surfaced via mutation.error */
-      }
+      await mutation.mutateAsync(payload).catch(() => null);
     },
   });
 
-  function buildPayload(value: {
-    name: string;
-    notes: string;
-    cardio: string;
-  }): WorkoutBuilderPayload | null {
-    const errs: Record<string, string> = {};
-    for (const s of sessions) {
-      if (!s.name.trim()) errs[s.key] = "Informe o nome da ficha.";
+  function checkedPayload(shell: WorkoutShell): WorkoutFormValues | null {
+    const check = validateDraft({ ...shell, sessions });
+    if (check.ok) {
+      setSessionErrors({});
+      return check.payload;
     }
-    setSessionErrors(errs);
-    const missing = Object.keys(errs).length;
-    if (missing > 0) {
-      // The screen used to refuse in total silence: `Salvar` looked broken and
-      // the only clue was an inline <p> potentially thousands of px away.
-      setActionError(
-        missing === 1
-          ? "Nomeie a ficha sem nome antes de salvar."
-          : `Nomeie as ${missing} fichas sem nome antes de salvar.`,
-      );
-      const firstKey = sessions.find((sess) => errs[sess.key])?.key;
-      if (firstKey) {
+    switch (check.reason) {
+      case "unnamed_sessions": {
+        setSessionErrors(
+          Object.fromEntries(check.keys.map((key) => [key, "Informe o nome da ficha."])),
+        );
+        setActionError(
+          check.keys.length === 1
+            ? "Nomeie a ficha sem nome antes de salvar."
+            : `Nomeie as ${check.keys.length} fichas sem nome antes de salvar.`,
+        );
+        const firstKey = check.keys[0];
         requestAnimationFrame(() => {
           const el = document.getElementById(fichaNameId(firstKey));
           el?.scrollIntoView({ block: "center" });
           (el as HTMLInputElement | null)?.focus({ preventScroll: true });
         });
+        return null;
       }
-      return null;
+      case "invalid":
+        setSessionErrors({});
+        setActionError("Não foi possível salvar o treino. Revise os campos destacados.");
+        return null;
     }
-    return {
-      name: value.name,
-      notes: value.notes,
-      cardio: value.cardio,
-      sessions: sessions.map((s) => {
-        const groupIds = supersetGroupIds(s.exercises, newKey);
-        return {
-        name: s.name.trim(),
-        exercises: s.exercises.map((x, i) => ({
-          exerciseId: x.exerciseId,
-          sets: x.sets,
-          reps: x.reps,
-          load: x.load.trim() === "" ? null : x.load.trim(),
-          rest: x.rest,
-          technique: x.technique,
-          note: x.note.trim() === "" ? null : x.note.trim(),
-          groupId: groupIds[i],
-          customSubstitutes: x.customSubstitutes.map((cs) => ({
-            exerciseId: cs.exerciseId,
-            note: cs.note.trim() === "" ? null : cs.note.trim(),
-          })),
-        })),
-        };
-      }),
-    };
   }
 
   async function runAdapter(kind: "save" | "publish") {
     if (!adapter) return;
     setActionError(null);
-    const payload = buildPayload(form.state.values);
+    const payload = checkedPayload(form.state.values);
     if (!payload) return;
     setBusy(kind);
     try {
@@ -499,23 +323,16 @@ export function WorkoutBuilder({
 
   useEffect(() => {
     if (!persistLocal) return;
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as Draft;
-      if (saved && Array.isArray(saved.sessions)) {
-        form.setFieldValue("name", saved.name ?? "");
-        form.setFieldValue("notes", saved.notes ?? "");
-        form.setFieldValue("cardio", saved.cardio ?? "");
-        /* eslint-disable react-hooks/set-state-in-effect */
-        setSessions(saved.sessions);
-        setRecovered(true);
-        /* eslint-enable react-hooks/set-state-in-effect */
-        dirtyRef.current = true;
-      }
-    } catch {
-      /* corrupt draft — ignore */
-    }
+    const saved = loadStoredDraft(storageKey);
+    if (!saved) return;
+    form.setFieldValue("name", saved.name);
+    form.setFieldValue("notes", saved.notes);
+    form.setFieldValue("cardio", saved.cardio);
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setSessions(saved.sessions);
+    setRecovered(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+    dirtyRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -525,19 +342,10 @@ export function WorkoutBuilder({
   // guards the last half-second.
   useEffect(() => {
     if (!persistLocal || !dirtyRef.current) return;
-    const timer = setTimeout(() => {
-      try {
-        const draft: Draft = {
-          name: form.state.values.name,
-          notes: form.state.values.notes,
-          cardio: form.state.values.cardio,
-          sessions,
-        };
-        localStorage.setItem(storageKey, JSON.stringify(draft));
-      } catch {
-        /* ignore */
-      }
-    }, 500);
+    const timer = setTimeout(
+      () => storeDraft(storageKey, { ...form.state.values, sessions }),
+      500,
+    );
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessions, rev, storageKey]);
@@ -566,10 +374,7 @@ export function WorkoutBuilder({
   );
 
   const addSession = () =>
-    updateSessions((prev) => [
-      ...prev,
-      { key: newKey(), name: "", exercises: [], defaults: null },
-    ]);
+    updateSessions((prev) => [...prev, newSession()]);
   const patchSession = useCallback(
     (key: string, patch: Partial<SessionDraft>) =>
       updateSessions((prev) =>
@@ -649,12 +454,8 @@ export function WorkoutBuilder({
     mutation.error instanceof ApiError ? mutation.error.message : undefined;
 
   function discardDraft() {
-    try {
-      localStorage.removeItem(storageKey);
-    } catch {
-      /* ignore */
-    }
-    const fresh = initialDraft(workout);
+    forgetStoredDraft(storageKey);
+    const fresh = workout ? fromDetail(workout) : emptyDraft();
     form.setFieldValue("name", fresh.name);
     form.setFieldValue("notes", fresh.notes);
     form.setFieldValue("cardio", fresh.cardio);
@@ -678,13 +479,7 @@ export function WorkoutBuilder({
    */
   function leave() {
     dirtyRef.current = false;
-    if (persistLocal) {
-      try {
-        localStorage.removeItem(storageKey);
-      } catch {
-        /* ignore */
-      }
-    }
+    if (persistLocal) forgetStoredDraft(storageKey);
     if (adapter) {
       adapter.onCancel();
       return;
@@ -1060,25 +855,7 @@ const SortableSession = memo(function SortableSession({
   const showChips = session.exercises.length === 0 || nameFocused;
 
   function addExercise(picked: PickedExercise, prescription: PrescriptionDraft) {
-    onExercises(session.key, (ex) => [
-      ...ex,
-      {
-        key: newKey(),
-        exerciseId: picked.id,
-        name: picked.name,
-        code: picked.code,
-        category: CATEGORY_LABELS[picked.category],
-        thumbnail: picked.image,
-        sets: prescription.sets,
-        reps: prescription.reps,
-        load: prescription.load,
-        rest: prescription.rest,
-        technique: prescription.technique,
-        linked: false,
-        note: prescription.note,
-        customSubstitutes: prescription.customSubstitutes,
-      },
-    ]);
+    onExercises(session.key, (ex) => [...ex, newExerciseDraft(picked, prescription)]);
     // The first exercise declares the ficha's padrão; every later one is
     // stamped from it. The picker stays open for the next search.
     if (!session.defaults) {

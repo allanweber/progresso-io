@@ -150,5 +150,5 @@ export function buildWorkoutInput(
     .filter((session) => session.exercises.length > 0);
 
   if (sessions.length === 0) return null;
-  return { name: starter.name, notes: starter.notes, sessions };
+  return { name: starter.name, notes: starter.notes, cardio: null, sessions };
 }

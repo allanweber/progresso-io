@@ -52,6 +52,7 @@ function wk(name: string, withCustomSub = false): WorkoutWriteInput {
   return {
     name,
     notes: null,
+    cardio: null,
     sessions: [
       {
         name: "Ficha A",
@@ -160,6 +161,7 @@ describe("student workout DAL", () => {
     const pub = await studentWorkouts.lifecycle.publishDraft(coachA, studentA, {
       name: "Vazio",
       notes: null,
+      cardio: null,
       sessions: [],
     });
     expect(pub).toEqual({ ok: false, reason: "empty" });

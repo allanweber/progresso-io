@@ -299,6 +299,7 @@ async function seedAlunoWorkout(
   const hipertrofia: WorkoutWriteInput = {
     name: "Hipertrofia · 4x semana",
     notes: "Aquecer 5 min antes de cada ficha.",
+    cardio: null,
     sessions: [
       {
         name: "Ficha A · Peito e Tríceps",
@@ -351,6 +352,7 @@ async function seedAlunoWorkout(
   const adaptacao: WorkoutWriteInput = {
     name: "Adaptação inicial",
     notes: null,
+    cardio: null,
     sessions: [
       {
         name: "Treino A",

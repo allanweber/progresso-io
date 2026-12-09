@@ -28,6 +28,7 @@ function workout(name: string): WorkoutWriteInput {
   return {
     name,
     notes: null,
+    cardio: null,
     sessions: [
       {
         name: "Ficha A",

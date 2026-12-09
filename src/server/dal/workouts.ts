@@ -2,13 +2,13 @@ import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { DB } from "@/db";
 import { schema } from "@/db";
-import type {
-  WorkoutListQuery,
-  WorkoutOrigin,
-  WorkoutReps,
-  WorkoutSessionDto,
+import {
+  detailToInput,
+  type WorkoutFormValues,
+  type WorkoutListQuery,
+  type WorkoutOrigin,
+  type WorkoutSessionDto,
 } from "@/lib/workouts";
-import type { WorkoutTechnique } from "@/lib/workout-techniques";
 import type { OpenGymExportResponse } from "@/lib/opengym-plan";
 import { pageWindow, tokenMatches, unaccented, visibleTo } from "@/server/dal/scope";
 import type { TenantContext } from "@/server/tenant";
@@ -80,38 +80,10 @@ export type WorkoutDetail = {
 /*  Write types                                                                */
 /* -------------------------------------------------------------------------- */
 
-export type WorkoutCustomSubstituteInput = {
-  exerciseId: string;
-  note: string | null;
-};
-
-export type WorkoutExerciseInput = {
-  exerciseId: string;
-  sets: number;
-  reps: WorkoutReps;
-  load: string | null;
-  rest: number;
-  note: string | null;
-  technique: WorkoutTechnique | null;
-  groupId: string | null;
-  customSubstitutes: WorkoutCustomSubstituteInput[];
-};
-
-export type WorkoutSessionInput = {
-  name: string;
-  exercises: WorkoutExerciseInput[];
-};
-
-export type WorkoutWriteInput = {
-  name: string;
-  notes: string | null;
-  /**
-   * The program-level cardio prescription (free text). Optional so the seeds,
-   * starter templates and AI generator can omit it; stored as NULL when absent.
-   */
-  cardio?: string | null;
-  sessions: WorkoutSessionInput[];
-};
+export type WorkoutWriteInput = WorkoutFormValues;
+export type WorkoutSessionInput = WorkoutWriteInput["sessions"][number];
+export type WorkoutExerciseInput = WorkoutSessionInput["exercises"][number];
+export type WorkoutCustomSubstituteInput = WorkoutExerciseInput["customSubstitutes"][number];
 
 export type WorkoutWriteResult =
   | { ok: true; id: string }
@@ -403,38 +375,6 @@ function copyName(name: string): string {
   return `${base}${COPY_SUFFIX}`;
 }
 
-/** Turns a hydrated workout tree into a write input (for copy / save-as-template). */
-export function detailToWriteInput(
-  name: string,
-  notes: string | null,
-  cardio: string | null,
-  sessions: WorkoutSessionDto[],
-): WorkoutWriteInput {
-  return {
-    name,
-    notes,
-    cardio,
-    sessions: sessions.map((s) => ({
-      name: s.name,
-      exercises: s.exercises.map((x) => ({
-        exerciseId: x.exerciseId,
-        sets: x.sets,
-        reps: x.reps,
-        load: x.load,
-        rest: x.rest,
-        note: x.note,
-        technique: x.technique,
-        groupId: x.groupId,
-        // Only the custom substitutes are the workout's own; library ones are
-        // live and must not be copied into it.
-        customSubstitutes: x.substitutes
-          .filter((sub) => sub.source === "custom")
-          .map((sub) => ({ exerciseId: sub.exerciseId, note: sub.note })),
-      })),
-    })),
-  };
-}
-
 /**
  * Creates an exact copy of a workout the clinic can see — a base template or one
  * of its own — as a new **clinic-owned** workout named "<name> (cópia)". The
@@ -449,12 +389,7 @@ export async function copyWorkout(
   if (!source) return { ok: false, reason: "not_found" };
   return createWorkout(
     ctx,
-    detailToWriteInput(
-      copyName(source.name),
-      source.notes,
-      source.cardio,
-      source.sessions,
-    ),
+    detailToInput({ ...source, name: copyName(source.name) }),
   );
 }
 
