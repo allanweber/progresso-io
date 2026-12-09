@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, max, sql, type SQL } from "drizzle-orm";
 
 import { schema, type Database, type DB } from "@/db";
 import { formatPhone, normalizePhone } from "@/lib/phone";
@@ -25,13 +25,16 @@ import {
   getWhatsAppProvider,
   type WhatsAppProvider,
 } from "@/lib/whatsapp-provider";
+import { visibleTo } from "@/server/dal/scope";
 import type { TenantContext } from "@/server/tenant";
 import { createNotification } from "./notifications";
+import { getEntitlements } from "./plans";
+import { withTransaction } from "./transaction";
 
 /**
  * WhatsApp inbox access. Clinic-scoped — every query filters by `ctx.clinicId`,
- * derived from the session, never from client input (the plan gate,
- * `canUseWhatsapp`, is enforced one layer up in the route). Conversations are
+ * derived from the session, never from client input. `sendToStudent` checks the
+ * plan itself; the inbox routes check it for the coach. Conversations are
  * shared clinic-wide, like every other domain table.
  *
  * The one WhatsApp rule enforced here: free-text (`type: "text"`) may be sent
@@ -230,10 +233,7 @@ export async function resolveTemplate(
       and(
         eq(schema.whatsappTemplate.key, key),
         eq(schema.whatsappTemplate.status, "approved"),
-        or(
-          isNull(schema.whatsappTemplate.clinicId),
-          eq(schema.whatsappTemplate.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.whatsappTemplate.clinicId),
       ),
     );
   // Prefer the clinic's own row over the base row.
@@ -264,10 +264,7 @@ export async function listResolvedTemplates(
     .where(
       and(
         eq(schema.whatsappTemplate.status, "approved"),
-        or(
-          isNull(schema.whatsappTemplate.clinicId),
-          eq(schema.whatsappTemplate.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.whatsappTemplate.clinicId),
       ),
     );
 
@@ -432,9 +429,33 @@ export async function sendMessage(
       tpl.key,
       renderedBody,
     ));
-    if (handoff) await supersedeQueued(ctx, conversationId, tpl.key);
   }
 
+  const msg = await withTransaction(ctx, (txCtx) =>
+    recordOutbound(txCtx, conversationId, {
+      type: input.type,
+      body: renderedBody,
+      templateKey,
+      providerMessageId,
+    }),
+  );
+  return toMessageDto(msg);
+}
+
+async function recordOutbound(
+  ctx: TenantContext,
+  conversationId: string,
+  message: {
+    type: "text" | "template";
+    body: string;
+    templateKey: string | null;
+    providerMessageId: string | undefined;
+  },
+) {
+  const provider = getWhatsAppProvider();
+  if (provider.deliveryMode === "handoff" && message.templateKey) {
+    await supersedeQueued(ctx, conversationId, message.templateKey);
+  }
   const now = new Date();
   const [msg] = await ctx.db
     .insert(schema.whatsappMessage)
@@ -442,21 +463,19 @@ export async function sendMessage(
       clinicId: ctx.clinicId,
       conversationId,
       direction: "outbound",
-      type: input.type,
-      body: renderedBody,
-      templateKey,
+      type: message.type,
+      body: message.body,
+      templateKey: message.templateKey,
       status: initialOutboundStatus(provider),
-      providerMessageId: providerMessageId ?? null,
+      providerMessageId: message.providerMessageId ?? null,
       createdByUserId: ctx.userId,
     })
     .returning(messageColumns);
-
-  // Outbound never touches lastInboundAt (the window) or unreadCount.
   await ctx.db
     .update(schema.whatsappConversation)
     .set({
       lastMessageAt: now,
-      lastMessagePreview: preview(renderedBody),
+      lastMessagePreview: preview(message.body),
       lastMessageDirection: "outbound",
       updatedAt: now,
     })
@@ -466,32 +485,55 @@ export async function sendMessage(
         eq(schema.whatsappConversation.clinicId, ctx.clinicId),
       ),
     );
-
-  return toMessageDto(msg);
+  return msg;
 }
 
-/**
- * Sends an approved template to a student on behalf of the clinic — the path
- * every EVENT AUTOMATION uses (welcome on invite, check-in feedback, diet /
- * workout published, the scheduled check-in reminder). Resolves the template
- * (clinic → base) by `key`, finds/creates the student's conversation, renders
- * `{nome}`/`{periodo}`/`{link}` (nome defaults to the student's first name),
- * and sends it. Templates bypass the 24h window (that's their purpose), so this
- * never checks the window. Returns null if the student has no phone or the
- * template can't be resolved (the automation just no-ops).
- *
- * The plan gate (`canUseWhatsapp`) is the CALLER's responsibility. Any `{link}`
- * is also captured to the test-outbox so the invite→accept e2e keeps working;
- * `outboxKind` overrides the capture label (defaults to the template `key`) for
- * callers that replaced a legacy free-text send whose outbox kind is asserted.
- */
-export async function sendTemplateToStudent(
+export async function latestTemplateSends(
+  ctx: TenantContext,
+  keys: readonly string[],
+): Promise<Map<string, Map<string, Date>>> {
+  const rows = await ctx.db
+    .select({
+      studentId: schema.whatsappConversation.studentId,
+      templateKey: schema.whatsappMessage.templateKey,
+      last: max(schema.whatsappMessage.createdAt),
+    })
+    .from(schema.whatsappMessage)
+    .innerJoin(
+      schema.whatsappConversation,
+      eq(schema.whatsappConversation.id, schema.whatsappMessage.conversationId),
+    )
+    .where(
+      and(
+        eq(schema.whatsappMessage.clinicId, ctx.clinicId),
+        inArray(schema.whatsappMessage.templateKey, [...keys]),
+      ),
+    )
+    .groupBy(schema.whatsappConversation.studentId, schema.whatsappMessage.templateKey);
+
+  const byStudent = new Map<string, Map<string, Date>>();
+  for (const row of rows) {
+    if (!row.studentId || !row.templateKey || !row.last) continue;
+    const sends = byStudent.get(row.studentId) ?? new Map<string, Date>();
+    sends.set(row.templateKey, row.last);
+    byStudent.set(row.studentId, sends);
+  }
+  return byStudent;
+}
+
+export type StudentTemplate = { key: string; vars?: TemplateVars; outboxKind?: string };
+
+export type SendToStudentResult =
+  | { ok: true; conversationId: string; messageId: string }
+  | { ok: false; reason: "no_whatsapp" | "no_phone" | "offline" | "no_template" };
+
+export async function sendToStudent(
   ctx: TenantContext,
   studentId: string,
-  key: string,
-  vars: TemplateVars = {},
-  outboxKind: string = key,
-): Promise<{ conversationId: string; messageId: string } | null> {
+  { key, vars = {}, outboxKind = key }: StudentTemplate,
+): Promise<SendToStudentResult> {
+  if (!(await getEntitlements(ctx)).whatsapp) return { ok: false, reason: "no_whatsapp" };
+
   const [student] = await ctx.db
     .select({
       phone: schema.student.phone,
@@ -505,88 +547,45 @@ export async function sendTemplateToStudent(
         eq(schema.student.clinicId, ctx.clinicId),
       ),
     );
-  if (!student?.phone || student.modality !== "online") return null;
+  const phone = student?.phone;
+  if (!phone) return { ok: false, reason: "no_phone" };
+  if (student.modality !== "online") return { ok: false, reason: "offline" };
 
   const tpl = await resolveTemplate(ctx, key);
-  if (!tpl) return null;
+  if (!tpl) return { ok: false, reason: "no_template" };
 
-  const renderedBody = renderTemplate(tpl.body, {
+  const body = renderTemplate(tpl.body, {
     nome: vars.nome ?? student.firstName,
     periodo: vars.periodo,
     link: vars.link,
   });
-
-  // Surface any actionable link to the test outbox (e2e reads invite links).
   if (vars.link) {
-    captureOutbox({
-      to: student.phone,
-      subject: "WhatsApp",
-      kind: outboxKind,
-      url: vars.link,
-    });
+    captureOutbox({ to: phone, subject: "WhatsApp", kind: outboxKind, url: vars.link });
   }
 
-  const provider = getWhatsAppProvider();
-  const { providerMessageId } = await provider.sendTemplateMessage(
-    student.phone,
+  const { providerMessageId } = await getWhatsAppProvider().sendTemplateMessage(
+    phone,
     tpl.key,
-    renderedBody,
+    body,
   );
 
-  // Find or create the conversation for this student's phone.
-  let [conv] = await ctx.db
-    .select({ id: schema.whatsappConversation.id })
-    .from(schema.whatsappConversation)
-    .where(
-      and(
-        eq(schema.whatsappConversation.clinicId, ctx.clinicId),
-        eq(schema.whatsappConversation.phone, student.phone),
-      ),
-    );
-  if (!conv) {
-    const [created] = await ctx.db
+  return withTransaction(ctx, async (txCtx) => {
+    const [conv] = await txCtx.db
       .insert(schema.whatsappConversation)
-      .values({ clinicId: ctx.clinicId, studentId, phone: student.phone })
+      .values({ clinicId: ctx.clinicId, studentId, phone })
+      .onConflictDoUpdate({
+        target: [schema.whatsappConversation.clinicId, schema.whatsappConversation.phone],
+        set: { updatedAt: new Date() },
+      })
       .returning({ id: schema.whatsappConversation.id });
-    conv = created;
-  }
-
-  if (provider.deliveryMode === "handoff") {
-    await supersedeQueued(ctx, conv.id, tpl.key);
-  }
-
-  const now = new Date();
-  const [msg] = await ctx.db
-    .insert(schema.whatsappMessage)
-    .values({
-      clinicId: ctx.clinicId,
-      conversationId: conv.id,
-      direction: "outbound",
+    const msg = await recordOutbound(txCtx, conv.id, {
       type: "template",
-      body: renderedBody,
+      body,
       templateKey: tpl.key,
-      status: initialOutboundStatus(provider),
-      providerMessageId: providerMessageId ?? null,
-      createdByUserId: ctx.userId,
-    })
-    .returning({ id: schema.whatsappMessage.id });
-
-  await ctx.db
-    .update(schema.whatsappConversation)
-    .set({
-      lastMessageAt: now,
-      lastMessagePreview: preview(renderedBody),
-      lastMessageDirection: "outbound",
-      updatedAt: now,
-    })
-    .where(
-      and(
-        eq(schema.whatsappConversation.id, conv.id),
-        eq(schema.whatsappConversation.clinicId, ctx.clinicId),
-      ),
-    );
-
-  return { conversationId: conv.id, messageId: msg.id };
+      providerMessageId,
+    });
+    return { ok: true, conversationId: conv.id, messageId: msg.id };
+  });
 }
 
 /**

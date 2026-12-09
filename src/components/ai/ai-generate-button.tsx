@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Sparkles } from "lucide-react";
 
+import { studentKeys } from "@/lib/student-queries";
 import {
   AI_DEFAULT_DAYS_PER_WEEK,
   numOrNull,
@@ -149,7 +150,7 @@ export function AiGenerateButton({
     queryFn: () => apiFetch<PlanUsageDto>("/api/coach/plan-usage"),
   });
   const anamnesis = useQuery({
-    queryKey: ["student-anamnesis", studentId],
+    queryKey: studentKeys.anamnesis(studentId),
     queryFn: () =>
       apiFetch<{ anamnesis: StudentAnamnesisDto | null }>(
         `/api/students/${studentId}/anamnesis`,

@@ -1,3 +1,9 @@
+import {
+  makePrescriptionCreateActionSchema,
+  type PrescriptionDraftDto,
+  type PrescriptionPublishedDto,
+  type PrescriptionStateDto,
+} from "@/lib/prescriptions";
 import { z } from "@/lib/validation";
 import {
   type DietDetailDto,
@@ -116,70 +122,11 @@ export const EMPTY_STRUCTURE: DietStructure = { meals: [] };
 /*  Read DTOs                                                                  */
 /* -------------------------------------------------------------------------- */
 
-/** The draft (unpublished) version currently in flight, if any. */
-export type StudentDietDraftDto = {
-  dietId: string;
-  dietName: string;
-  versionId: string;
-  /**
-   * true when this draft is a **new** diet's first version — publishing it
-   * archives the student's previous active diet. false when it's a new version
-   * of the already-active diet.
-   */
-  isNewDiet: boolean;
-  notes: string | null;
-  tree: DietTree;
-};
+export type DietContent = { notes: string | null; tree: DietTree };
 
-/** The published version the aluno currently sees (latest of the active diet). */
-export type StudentDietPublishedDto = {
-  dietId: string;
-  dietName: string;
-  version: number;
-  /** ISO timestamp. */
-  publishedAt: string;
-  notes: string | null;
-  tree: DietTree;
-};
-
-/** One published version in a diet's history. */
-export type StudentDietHistoryVersionDto = {
-  versionId: string;
-  version: number;
-  /** ISO timestamp. */
-  publishedAt: string;
-};
-
-/** A diet (active or archived) with its published versions, for the history. */
-export type StudentDietHistoryDto = {
-  dietId: string;
-  dietName: string;
-  status: "active" | "archived";
-  versions: StudentDietHistoryVersionDto[];
-};
-
-/**
- * Everything the Dieta tab needs to render its state machine in one read:
- * the aluno-visible current version, the in-flight draft (if any), and the
- * full history. The tab picks its state as: draft → builder; else current →
- * read view; else → empty state.
- */
-export type StudentDietStateDto = {
-  activeDietId: string | null;
-  current: StudentDietPublishedDto | null;
-  draft: StudentDietDraftDto | null;
-  history: StudentDietHistoryDto[];
-};
-
-/** A single version's tree, for the read-only history view. */
-export type StudentDietVersionDto = {
-  dietId: string;
-  dietName: string;
-  version: number;
-  publishedAt: string;
-  notes: string | null;
-  tree: DietTree;
-};
+export type StudentDietDraftDto = PrescriptionDraftDto<DietContent>;
+export type StudentDietPublishedDto = PrescriptionPublishedDto<DietContent>;
+export type StudentDietStateDto = PrescriptionStateDto<DietContent>;
 
 /* -------------------------------------------------------------------------- */
 /*  Input schemas (zod — validated at the API before the DAL)                  */
@@ -191,29 +138,8 @@ const nameSchema = z
   .min(1, "Informe o nome da dieta.")
   .max(120, "Nome muito longo.");
 
-/**
- * Starting a draft for the student — one of three kinds:
- * - `blank`    — a brand-new empty diet (the coach names it);
- * - `template` — copy one of the coach's template diets (optional new name);
- * - `edit`     — open a draft of the already-active diet (new version).
- */
-export const studentDietCreateActionSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("blank"), name: nameSchema }),
-  z.object({
-    kind: z.literal("template"),
-    dietId: z.string().uuid("Dieta inválida."),
-    name: nameSchema.optional(),
-  }),
-  z.object({ kind: z.literal("edit") }),
-]);
-export type StudentDietCreateAction = z.infer<
-  typeof studentDietCreateActionSchema
->;
-
-/** Exporting a student's diet version to the clinic's template catalog. */
-export const saveAsTemplateSchema = z.object({
-  versionId: z.string().uuid("Versão inválida.").optional(),
-});
+export const studentDietCreateActionSchema =
+  makePrescriptionCreateActionSchema(nameSchema);
 
 /* -------------------------------------------------------------------------- */
 /*  Pure tree → view mappers (client + server safe)                            */

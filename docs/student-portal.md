@@ -18,7 +18,7 @@ row that belongs to the authenticated user (`students.userId = ctx.userId`).
 - The aluno **never supplies a `studentId`** — it is resolved from the session
   (`ownStudentId`), so it is impossible to read another student's data.
 - Only **`published`** versions are ever selected — drafts are never loaded
-  (unlike the coach's `getStudentDietState`).
+  (unlike the coach's `studentDiets.lifecycle.getState`).
 - `getMyProfile` — name, coach, clinic and goal for the chrome.
 - `getMyDietState` — `{ current, history }` (no `draft` field exists on the DTO).
 - `getMyDietVersion` — one published version's tree, own-student + published only.

@@ -28,6 +28,7 @@ function workout(name: string): WorkoutWriteInput {
   return {
     name,
     notes: null,
+    cardio: null,
     sessions: [
       {
         name: "Ficha A",
@@ -71,8 +72,8 @@ async function student(ctx: TenantContext, usesOpenGym: boolean) {
 }
 
 async function publish(ctx: TenantContext, studentId: string, name: string) {
-  await studentWorkouts.createBlankDraft(ctx, studentId, name);
-  await studentWorkouts.publishDraft(ctx, studentId, workout(name));
+  await studentWorkouts.lifecycle.createBlankDraft(ctx, studentId, name);
+  await studentWorkouts.lifecycle.publishDraft(ctx, studentId, workout(name));
 }
 
 async function templateKeys(ctx: TenantContext) {
@@ -177,8 +178,8 @@ describe("the openGym download in the portal", () => {
   it("exports the newest version after an update", async () => {
     const { id, aluno } = await student(coach, true);
     await publish(coach, id, "Hipertrofia");
-    await studentWorkouts.editActive(coach, id);
-    await studentWorkouts.publishDraft(coach, id, workout("Hipertrofia v2"));
+    await studentWorkouts.lifecycle.editActive(coach, id);
+    await studentWorkouts.lifecycle.publishDraft(coach, id, workout("Hipertrofia v2"));
 
     expect((await studentPortal.exportMyOpenGymPlan(aluno))?.plan.name).toBe(
       "Hipertrofia v2",

@@ -146,9 +146,9 @@ beforeAll(async () => {
   });
 
   // The coach publishes v1 for studentA, then opens an (unpublished) draft v2.
-  await studentDiets.createBlankDraft(coachCtxA, studentA, "Cutting");
-  await studentDiets.publishDraft(coachCtxA, studentA, mealPayload(200));
-  await studentDiets.editActive(coachCtxA, studentA); // draft v2, never published
+  await studentDiets.lifecycle.createBlankDraft(coachCtxA, studentA, "Cutting");
+  await studentDiets.lifecycle.publishDraft(coachCtxA, studentA, mealPayload(200));
+  await studentDiets.lifecycle.editActive(coachCtxA, studentA); // draft v2, never published
 
   const versions = await db
     .select({
@@ -211,7 +211,7 @@ describe("student portal DAL (aluno-facing, read-only)", () => {
     // The DTO has no draft field at all — the unpublished v2 is invisible.
     expect("draft" in state!).toBe(false);
     expect(state!.current!.version).toBe(1);
-    expect(state!.current!.dietName).toBe("Cutting");
+    expect(state!.current!.name).toBe("Cutting");
     // History exposes only the published version (v1), not the draft v2.
     expect(state!.history).toHaveLength(1);
     expect(state!.history[0].versions.map((v) => v.version)).toEqual([1]);

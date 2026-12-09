@@ -50,6 +50,8 @@ import { rebalance } from "./rebalance";
 import { dropUnknownExercises, dropUnknownFoods } from "./salvage";
 import { dietProblems, forbiddenIndices } from "./verify";
 
+const DRAFT_NOT_SAVED = "O programa gerado não pôde ser salvo.";
+
 /**
  * The generation service: quota → model → salvage → fit → draft.
  *
@@ -79,8 +81,8 @@ export type GenerateRefusal =
 
 export type GenerateResult =
   | { ok: true; used: number; limit: number | null; repaired: boolean }
-  | { ok: false; refusal: GenerateRefusal }
-  | { ok: false; failed: true; message: string };
+  | { ok: false; reason: GenerateRefusal }
+  | { ok: false; reason: "failed"; message: string };
 
 /**
  * The starting total for a generation: nothing spent, cost **unknown**.
@@ -273,8 +275,8 @@ async function preflight(
     return { refusal: "already_running" as const };
   }
 
-  const [limit, used] = await Promise.all([
-    plans.getAiGenerationLimit(ctx),
+  const [{ aiGenerations: limit }, used] = await Promise.all([
+    plans.getEntitlements(ctx),
     ai.countGenerationsThisMonth(ctx),
   ]);
   if (limit !== null && used >= limit) {
@@ -307,7 +309,7 @@ type PendingRow = {
  * throws.
  *
  * Every *known* failure inside `generateWorkout`/`generateDiet` settles the row
- * itself and returns. This covers the rest: a DB error inside `saveAsDraft`, or
+ * itself and returns. This covers the rest: a DB error inside `writeDraft`, or
  * anything else unforeseen. `withRoute` catches the throw and answers 500, so
  * without this the row would stay `pending` — permanently blocking that aluno
  * via `hasPendingGeneration` and burning a credit for the month.
@@ -350,7 +352,7 @@ export async function generateWorkout(
 ): Promise<GenerateResult> {
   return withSettledRow(ctx, async (row) => {
   const pre = await preflight(ctx, studentId, "workout");
-  if ("refusal" in pre) return { ok: false, refusal: pre.refusal };
+  if ("refusal" in pre) return { ok: false, reason: pre.refusal };
   const { provider, studentName, anamnesis, limit, used } = pre;
 
   const catalog = await buildExerciseCatalog(ctx);
@@ -393,7 +395,7 @@ export async function generateWorkout(
       call: asked.call,
       durationMs,
     });
-    return { ok: false, failed: true, message: asked.message };
+    return { ok: false, reason: "failed", message: asked.message };
   }
 
   // A hallucinated index costs that exercise, not the generation and not a
@@ -409,7 +411,7 @@ export async function generateWorkout(
       call: asked.call,
       durationMs,
     });
-    return { ok: false, failed: true, message: "Itens inválidos no catálogo." };
+    return { ok: false, reason: "failed", message: "Itens inválidos no catálogo." };
   }
   if (salvaged.dropped.length > 0) {
     logger.warn("ai.dropped_exercises", { dropped: salvaged.dropped.slice(0, 10) });
@@ -424,12 +426,13 @@ export async function generateWorkout(
       call: asked.call,
       durationMs,
     });
-    return { ok: false, failed: true, message: "Itens inválidos no catálogo." };
+    return { ok: false, reason: "failed", message: "Itens inválidos no catálogo." };
   }
 
   const write: WorkoutWriteInput = {
     name: plan.name,
     notes: plan.notes,
+    cardio: null,
     sessions: plan.sessions.map((s) => ({
       name: s.name,
       exercises: s.exercises.map((e) => ({
@@ -449,14 +452,14 @@ export async function generateWorkout(
     })),
   };
 
-  const saved = await saveAsDraft(ctx, studentId, "workout", write);
+  const saved = await studentWorkouts.lifecycle.writeDraft(ctx, studentId, write);
   if (!saved.ok) {
     await ai.failGeneration(ctx, generationId, saved.reason, {
       usage: asked.usage,
       call: asked.call,
       durationMs,
     });
-    return { ok: false, failed: true, message: saved.message };
+    return { ok: false, reason: "failed", message: DRAFT_NOT_SAVED };
   }
 
   await ai.finishGeneration(ctx, generationId, {
@@ -484,7 +487,7 @@ export async function generateDiet(
 ): Promise<GenerateResult> {
   return withSettledRow(ctx, async (row) => {
   const pre = await preflight(ctx, studentId, "diet");
-  if ("refusal" in pre) return { ok: false, refusal: pre.refusal };
+  if ("refusal" in pre) return { ok: false, reason: pre.refusal };
   const { provider, studentName, anamnesis, limit, used } = pre;
 
   const catalog = await buildFoodCatalog(ctx);
@@ -494,7 +497,7 @@ export async function generateDiet(
   // claimed — this is a plain query and failing it should not cost anything.
   let baseline: string | null = null;
   if (!input.fromScratch) {
-    const state = await studentDiets.getStudentDietState(ctx, studentId);
+    const state = await studentDiets.lifecycle.getState(ctx, studentId);
     // A draft in flight beats the published one: it is the coach's newest
     // thinking, and adjusting away from it would undo edits they just made.
     const tree = state?.draft?.tree ?? state?.current?.tree ?? null;
@@ -550,7 +553,7 @@ export async function generateDiet(
       call: asked.call,
       durationMs,
     });
-    return { ok: false, failed: true, message: asked.message };
+    return { ok: false, reason: "failed", message: asked.message };
   }
 
   // Same as the treino: an invented food costs that item, not the generation
@@ -567,7 +570,7 @@ export async function generateDiet(
       call: asked.call,
       durationMs,
     });
-    return { ok: false, failed: true, message: "Itens inválidos no catálogo." };
+    return { ok: false, reason: "failed", message: "Itens inválidos no catálogo." };
   }
   if (salvaged.dropped.length > 0) {
     logger.warn("ai.dropped_foods", { dropped: salvaged.dropped.slice(0, 10) });
@@ -581,7 +584,7 @@ export async function generateDiet(
       call: asked.call,
       durationMs,
     });
-    return { ok: false, failed: true, message: "Itens inválidos no catálogo." };
+    return { ok: false, reason: "failed", message: "Itens inválidos no catálogo." };
   }
 
   // The model has had its say, including its free repair turn. What the coach
@@ -641,14 +644,14 @@ export async function generateDiet(
     })),
   };
 
-  const saved = await saveAsDraft(ctx, studentId, "diet", write);
+  const saved = await studentDiets.lifecycle.writeDraft(ctx, studentId, write);
   if (!saved.ok) {
     await ai.failGeneration(ctx, generationId, saved.reason, {
       usage: asked.usage,
       call: asked.call,
       durationMs,
     });
-    return { ok: false, failed: true, message: saved.message };
+    return { ok: false, reason: "failed", message: DRAFT_NOT_SAVED };
   }
 
   // `repaired` counts what the MODEL got wrong, not what the pipeline routinely
@@ -664,43 +667,4 @@ export async function generateDiet(
   });
   return { ok: true, used: used + 1, limit, repaired };
   });
-}
-
-/**
- * Writes the generated plan into the student's **draft**, creating one first if
- * none exists. Never publishes: nothing reaches the aluno unreviewed.
- *
- * Overwriting an existing draft is intentional — the route only gets here after
- * the coach confirmed it in the dialog.
- */
-async function saveAsDraft(
-  ctx: TenantContext,
-  studentId: string,
-  kind: AiGenerationKind,
-  write: WorkoutWriteInput | DietWriteInput,
-): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
-  const dal = kind === "workout" ? studentWorkouts : studentDiets;
-  // `createBlankDraft` reports `has_draft` when one already exists, which is the
-  // signal to overwrite it instead — the coach already confirmed.
-  const created = await dal.createBlankDraft(ctx, studentId, write.name);
-  if (!created.ok && created.reason !== "has_draft") {
-    return {
-      ok: false,
-      reason: created.reason,
-      message: "Não foi possível criar o rascunho.",
-    };
-  }
-
-  const saved =
-    kind === "workout"
-      ? await studentWorkouts.saveDraft(ctx, studentId, write as WorkoutWriteInput)
-      : await studentDiets.saveDraft(ctx, studentId, write as DietWriteInput);
-  if (!saved.ok) {
-    return {
-      ok: false,
-      reason: saved.reason,
-      message: "O programa gerado não pôde ser salvo.",
-    };
-  }
-  return { ok: true };
 }

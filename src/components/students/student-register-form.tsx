@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { studentKeys } from "@/lib/student-queries";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import type { Modality, Sex } from "@/db/schema";
@@ -111,7 +112,7 @@ function RegisterFormBody({ hasWhatsapp }: { hasWhatsapp: boolean }) {
         body: JSON.stringify(values),
       }),
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["students"] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.list });
       queryClient.invalidateQueries({ queryKey: ["coach-plan-usage"] });
       // Online → back to the profile; offline (or online with no anamnese to
       // send) → straight to filling the anamnese.

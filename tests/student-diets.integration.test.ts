@@ -139,20 +139,20 @@ beforeAll(async () => {
 
 describe("student diets DAL", () => {
   it("drafts, saves with an embedded snapshot, and publishes v1", async () => {
-    const created = await studentDiets.createBlankDraft(ctxA, studentA, "Cutting");
+    const created = await studentDiets.lifecycle.createBlankDraft(ctxA, studentA, "Cutting");
     expect(created.ok).toBe(true);
 
     // A brand-new diet's draft: no current yet.
-    let state = await studentDiets.getStudentDietState(ctxA, studentA);
+    let state = await studentDiets.lifecycle.getState(ctxA, studentA);
     expect(state!.draft).not.toBeNull();
-    expect(state!.draft!.isNewDiet).toBe(true);
+    expect(state!.draft!.isNew).toBe(true);
     expect(state!.current).toBeNull();
 
     // Save the tree — the DAL embeds description + macros.
-    const saved = await studentDiets.saveDraft(ctxA, studentA, mealPayload(200, "Cutting"));
+    const saved = await studentDiets.lifecycle.saveDraft(ctxA, studentA, mealPayload(200, "Cutting"));
     expect(saved.ok).toBe(true);
 
-    state = await studentDiets.getStudentDietState(ctxA, studentA);
+    state = await studentDiets.lifecycle.getState(ctxA, studentA);
     const item = state!.draft!.tree.meals[0].items[0];
     expect(item.description).toBe("Arroz branco cozido");
     expect(item.origin).toBe("base");
@@ -168,13 +168,13 @@ describe("student diets DAL", () => {
     expect(state!.draft!.tree.totals.energyKcal).toBeCloseTo(256);
 
     // Publish → v1 active, no draft.
-    const pub = await studentDiets.publishDraft(ctxA, studentA, mealPayload(200, "Cutting"));
+    const pub = await studentDiets.lifecycle.publishDraft(ctxA, studentA, mealPayload(200, "Cutting"));
     expect(pub).toMatchObject({ ok: true, version: 1 });
 
-    state = await studentDiets.getStudentDietState(ctxA, studentA);
+    state = await studentDiets.lifecycle.getState(ctxA, studentA);
     expect(state!.draft).toBeNull();
     expect(state!.current!.version).toBe(1);
-    expect(state!.activeDietId).toBe(state!.current!.dietId);
+    expect(state!.activeId).toBe(state!.current!.prescriptionId);
     expect(state!.history).toHaveLength(1);
     expect(state!.history[0].status).toBe("active");
   });
@@ -187,7 +187,7 @@ describe("student diets DAL", () => {
       .set({ energyKcal: 999 })
       .where(sql`${schema.food.id} = ${arrozId}`);
 
-    const after = await studentDiets.getStudentDietState(ctxA, studentA);
+    const after = await studentDiets.lifecycle.getState(ctxA, studentA);
     // 200 g arroz at 999/100 = 1998 kcal, derived live on read.
     expect(after!.current!.tree.meals[0].items[0].macros.energyKcal).toBeCloseTo(
       1998,
@@ -201,17 +201,17 @@ describe("student diets DAL", () => {
   });
 
   it("editing the active diet publishes a new version", async () => {
-    const edit = await studentDiets.editActive(ctxA, studentA);
+    const edit = await studentDiets.lifecycle.editActive(ctxA, studentA);
     expect(edit.ok).toBe(true);
     // The draft clones the published tree.
-    const state = await studentDiets.getStudentDietState(ctxA, studentA);
-    expect(state!.draft!.isNewDiet).toBe(false);
+    const state = await studentDiets.lifecycle.getState(ctxA, studentA);
+    expect(state!.draft!.isNew).toBe(false);
     expect(state!.current!.version).toBe(1); // aluno still sees v1 while drafting
 
-    const pub = await studentDiets.publishDraft(ctxA, studentA, mealPayload(300, "Cutting"));
+    const pub = await studentDiets.lifecycle.publishDraft(ctxA, studentA, mealPayload(300, "Cutting"));
     expect(pub).toMatchObject({ ok: true, version: 2 });
 
-    const after = await studentDiets.getStudentDietState(ctxA, studentA);
+    const after = await studentDiets.lifecycle.getState(ctxA, studentA);
     expect(after!.current!.version).toBe(2);
     expect(after!.current!.tree.meals[0].items[0].macros.energyKcal).toBeCloseTo(
       384,
@@ -220,54 +220,54 @@ describe("student diets DAL", () => {
   });
 
   it("only one draft at a time", async () => {
-    await studentDiets.editActive(ctxA, studentA);
-    const second = await studentDiets.editActive(ctxA, studentA);
+    await studentDiets.lifecycle.editActive(ctxA, studentA);
+    const second = await studentDiets.lifecycle.editActive(ctxA, studentA);
     expect(second).toEqual({ ok: false, reason: "has_draft" });
     // clean up the draft
-    await studentDiets.discardDraft(ctxA, studentA);
+    await studentDiets.lifecycle.discardDraft(ctxA, studentA);
   });
 
   it("refuses to publish an empty diet", async () => {
-    await studentDiets.editActive(ctxA, studentA);
-    const res = await studentDiets.publishDraft(ctxA, studentA, {
+    await studentDiets.lifecycle.editActive(ctxA, studentA);
+    const res = await studentDiets.lifecycle.publishDraft(ctxA, studentA, {
       name: "Vazia",
       notes: null,
       meals: [],
     });
     expect(res).toEqual({ ok: false, reason: "empty" });
-    await studentDiets.discardDraft(ctxA, studentA);
+    await studentDiets.lifecycle.discardDraft(ctxA, studentA);
   });
 
   it("a new diet's first publish archives the previous active one", async () => {
-    const created = await studentDiets.createBlankDraft(ctxA, studentA, "Bulking");
+    const created = await studentDiets.lifecycle.createBlankDraft(ctxA, studentA, "Bulking");
     expect(created.ok).toBe(true);
     // Old diet still active/current while the new one is a draft.
-    let state = await studentDiets.getStudentDietState(ctxA, studentA);
-    expect(state!.current!.dietName).toBe("Cutting");
-    expect(state!.draft!.isNewDiet).toBe(true);
+    let state = await studentDiets.lifecycle.getState(ctxA, studentA);
+    expect(state!.current!.name).toBe("Cutting");
+    expect(state!.draft!.isNew).toBe(true);
 
-    await studentDiets.publishDraft(ctxA, studentA, mealPayload(100, "Bulking"));
-    state = await studentDiets.getStudentDietState(ctxA, studentA);
-    expect(state!.current!.dietName).toBe("Bulking");
+    await studentDiets.lifecycle.publishDraft(ctxA, studentA, mealPayload(100, "Bulking"));
+    state = await studentDiets.lifecycle.getState(ctxA, studentA);
+    expect(state!.current!.name).toBe("Bulking");
     expect(state!.current!.version).toBe(1);
     // Two diets in history; the old one archived.
     expect(state!.history).toHaveLength(2);
-    const cutting = state!.history.find((h) => h.dietName === "Cutting");
+    const cutting = state!.history.find((h) => h.name === "Cutting");
     expect(cutting!.status).toBe("archived");
   });
 
   it("discarding a brand-new draft removes it entirely", async () => {
-    const before = await studentDiets.getStudentDietState(ctxA, studentA);
-    await studentDiets.createBlankDraft(ctxA, studentA, "Temporária");
-    expect(await studentDiets.discardDraft(ctxA, studentA)).toBe(true);
-    const after = await studentDiets.getStudentDietState(ctxA, studentA);
+    const before = await studentDiets.lifecycle.getState(ctxA, studentA);
+    await studentDiets.lifecycle.createBlankDraft(ctxA, studentA, "Temporária");
+    expect(await studentDiets.lifecycle.discardDraft(ctxA, studentA)).toEqual({ ok: true });
+    const after = await studentDiets.lifecycle.getState(ctxA, studentA);
     expect(after!.draft).toBeNull();
-    expect(after!.current!.dietName).toBe(before!.current!.dietName);
+    expect(after!.current!.name).toBe(before!.current!.name);
     expect(after!.history).toHaveLength(before!.history.length);
   });
 
   it("saves the current diet as a reusable template", async () => {
-    const res = await studentDiets.saveAsTemplate(ctxA, studentA);
+    const res = await studentDiets.lifecycle.saveAsTemplate(ctxA, studentA);
     expect(res.ok).toBe(true);
 
     const list = await diets.listDiets(ctxA);
@@ -276,14 +276,14 @@ describe("student diets DAL", () => {
 
   it("is scoped to the clinic", async () => {
     // ctxB can't see clinic A's student.
-    expect(await studentDiets.getStudentDietState(ctxB, studentA)).toBeNull();
+    expect(await studentDiets.lifecycle.getState(ctxB, studentA)).toBeNull();
     // ctxB can't create a diet for clinic A's student.
-    const res = await studentDiets.createBlankDraft(ctxB, studentA, "hack");
+    const res = await studentDiets.lifecycle.createBlankDraft(ctxB, studentA, "hack");
     expect(res).toEqual({ ok: false, reason: "not_found" });
     // clinic B's own student starts empty.
-    const empty = await studentDiets.getStudentDietState(ctxB, studentB);
+    const empty = await studentDiets.lifecycle.getState(ctxB, studentB);
     expect(empty).toEqual({
-      activeDietId: null,
+      activeId: null,
       current: null,
       draft: null,
       history: [],
@@ -305,7 +305,7 @@ describe("student diets DAL", () => {
     });
     if (!fromTemplate.ok) throw new Error("setup failed");
     // no draft in flight now; assign it to the student (new draft diet).
-    const assigned = await studentDiets.createFromTemplate(
+    const assigned = await studentDiets.lifecycle.createFromTemplate(
       ctxA,
       studentA,
       fromTemplate.id,
@@ -317,7 +317,7 @@ describe("student diets DAL", () => {
       ok: false,
       reason: "in_use",
     });
-    await studentDiets.discardDraft(ctxA, studentA);
+    await studentDiets.lifecycle.discardDraft(ctxA, studentA);
 
     // An archived, unreferenced template deletes.
     const orphan = await diets.createDiet(ctxA, {
@@ -335,14 +335,14 @@ describe("student diets DAL", () => {
   });
 
   it("deletes history versions one by one, never the aluno-visible one", async () => {
-    const before = await studentDiets.getStudentDietState(ctxA, studentA);
+    const before = await studentDiets.lifecycle.getState(ctxA, studentA);
     const currentEntry = before!.history.find(
-      (h) => h.dietId === before!.activeDietId,
+      (h) => h.prescriptionId === before!.activeId,
     )!;
 
     // The version the aluno is following is refused.
     expect(
-      await studentDiets.deleteStudentDietVersion(
+      await studentDiets.lifecycle.deleteVersion(
         ctxA,
         studentA,
         currentEntry.versions[0].versionId,
@@ -354,7 +354,7 @@ describe("student diets DAL", () => {
 
     // Another clinic can't delete it.
     expect(
-      await studentDiets.deleteStudentDietVersion(
+      await studentDiets.lifecycle.deleteVersion(
         ctxB,
         studentA,
         archived.versions[0].versionId,
@@ -363,34 +363,34 @@ describe("student diets DAL", () => {
 
     // One archived version goes on its own; the diet keeps the rest.
     expect(
-      await studentDiets.deleteStudentDietVersion(
+      await studentDiets.lifecycle.deleteVersion(
         ctxA,
         studentA,
         archived.versions[0].versionId,
       ),
-    ).toEqual({ ok: true, deletedDiet: false });
-    let state = await studentDiets.getStudentDietState(ctxA, studentA);
+    ).toEqual({ ok: true, deletedPrescription: false });
+    let state = await studentDiets.lifecycle.getState(ctxA, studentA);
     expect(
-      state!.history.find((h) => h.dietId === archived.dietId)!.versions,
+      state!.history.find((h) => h.prescriptionId === archived.prescriptionId)!.versions,
     ).toHaveLength(1);
 
     // Deleting the last one takes the now-empty diet with it.
     expect(
-      await studentDiets.deleteStudentDietVersion(
+      await studentDiets.lifecycle.deleteVersion(
         ctxA,
         studentA,
         archived.versions[1].versionId,
       ),
-    ).toEqual({ ok: true, deletedDiet: true });
-    state = await studentDiets.getStudentDietState(ctxA, studentA);
-    expect(state!.history.some((h) => h.dietId === archived.dietId)).toBe(false);
+    ).toEqual({ ok: true, deletedPrescription: true });
+    state = await studentDiets.lifecycle.getState(ctxA, studentA);
+    expect(state!.history.some((h) => h.prescriptionId === archived.prescriptionId)).toBe(false);
     // The aluno's current diet is untouched throughout.
-    expect(state!.current!.dietName).toBe(before!.current!.dietName);
+    expect(state!.current!.name).toBe(before!.current!.name);
     expect(state!.current!.version).toBe(before!.current!.version);
 
     // A version that no longer exists is a plain not-found.
     expect(
-      await studentDiets.deleteStudentDietVersion(
+      await studentDiets.lifecycle.deleteVersion(
         ctxA,
         studentA,
         archived.versions[1].versionId,
@@ -413,8 +413,8 @@ describe("catalog substitutes are derived live on read", () => {
       .returning({ id: schema.student.id });
     const student = s.id;
 
-    await studentDiets.createBlankDraft(ctxA, student, "Com subs");
-    const pub = await studentDiets.publishDraft(
+    await studentDiets.lifecycle.createBlankDraft(ctxA, student, "Com subs");
+    const pub = await studentDiets.lifecycle.publishDraft(
       ctxA,
       student,
       mealPayload(200, "Com subs"),
@@ -422,7 +422,7 @@ describe("catalog substitutes are derived live on read", () => {
     expect(pub).toMatchObject({ ok: true, version: 1 });
 
     // The arroz item shows its catalog substitute (batata), per-100 g grams.
-    const state = await studentDiets.getStudentDietState(ctxA, student);
+    const state = await studentDiets.lifecycle.getState(ctxA, student);
     const item = state!.current!.tree.meals[0].items[0];
     expect(item.foodSubstitutes).toEqual([
       { foodId: batataId, description: "Batata doce cozida", grams: 167 },
@@ -434,7 +434,7 @@ describe("catalog substitutes are derived live on read", () => {
       .update(schema.foodSubstitution)
       .set({ grams: 200 })
       .where(sql`${schema.foodSubstitution.foodId} = ${arrozId}`);
-    const after = await studentDiets.getStudentDietState(ctxA, student);
+    const after = await studentDiets.lifecycle.getState(ctxA, student);
     expect(after!.current!.tree.meals[0].items[0].foodSubstitutes).toEqual([
       { foodId: batataId, description: "Batata doce cozida", grams: 200 },
     ]);
@@ -465,29 +465,29 @@ describe("publishing a diet draft that changed nothing", () => {
       })
       .returning({ id: schema.student.id });
     studentC = row.id;
-    await studentDiets.createBlankDraft(ctxA, studentC, "Cutting");
-    await studentDiets.publishDraft(ctxA, studentC, mealPayload(200, "Cutting"));
+    await studentDiets.lifecycle.createBlankDraft(ctxA, studentC, "Cutting");
+    await studentDiets.lifecycle.publishDraft(ctxA, studentC, mealPayload(200, "Cutting"));
   });
 
   it("closes the draft and leaves the published version standing", async () => {
-    expect((await studentDiets.editActive(ctxA, studentC)).ok).toBe(true);
-    const res = await studentDiets.publishDraft(
+    expect((await studentDiets.lifecycle.editActive(ctxA, studentC)).ok).toBe(true);
+    const res = await studentDiets.lifecycle.publishDraft(
       ctxA,
       studentC,
       mealPayload(200, "Cutting"),
     );
     expect(res).toMatchObject({ ok: true, version: 1, unchanged: true });
 
-    const state = await studentDiets.getStudentDietState(ctxA, studentC);
+    const state = await studentDiets.lifecycle.getState(ctxA, studentC);
     expect(state!.current!.version).toBe(1);
     expect(state!.draft).toBeNull();
-    const h = state!.history.find((d) => d.dietId === state!.current!.dietId)!;
+    const h = state!.history.find((d) => d.prescriptionId === state!.current!.prescriptionId)!;
     expect(h.versions).toHaveLength(1);
   });
 
   it("publishes when a portion actually changed", async () => {
-    expect((await studentDiets.editActive(ctxA, studentC)).ok).toBe(true);
-    const res = await studentDiets.publishDraft(
+    expect((await studentDiets.lifecycle.editActive(ctxA, studentC)).ok).toBe(true);
+    const res = await studentDiets.lifecycle.publishDraft(
       ctxA,
       studentC,
       mealPayload(250, "Cutting"),

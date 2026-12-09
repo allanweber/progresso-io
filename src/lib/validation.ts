@@ -8,6 +8,11 @@ import { z } from "zod";
 
 export { z };
 
+export const queryFlag = z
+  .enum(["true", "false"])
+  .optional()
+  .transform((value) => value === "true");
+
 /** Field name → first validation message (forms show one message per field). */
 export type FieldErrors = Record<string, string>;
 

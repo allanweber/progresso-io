@@ -115,7 +115,7 @@ describe("admin foods — cross-clinic view", () => {
     const clinics = await admin.listAllFoods(adb(), { origin: "clinic", pageSize: 100 });
     expect(clinics.total).toBe(2);
 
-    const onlyA = await admin.listAllFoods(adb(), { clinicId: clinicAId, pageSize: 100 });
+    const onlyA = await admin.listAllFoods(adb(), { clinic: clinicAId, pageSize: 100 });
     expect(onlyA.items.map((i) => i.id)).toEqual([clinicAFood]);
   });
 

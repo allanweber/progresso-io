@@ -11,20 +11,9 @@ import { withStudent } from "@/server/guard";
 import { putCheckinPhoto, validateCheckinPhoto } from "@/server/r2";
 import type { CheckinPhotoInput } from "@/server/dal/student-checkins";
 
-/**
- * The aluno's check-ins. Aluno-only; the DAL resolves the student from the
- * SESSION (never a client-supplied id) and scopes every query by clinic.
- *
- * - GET  → the timeline (both authors) + weight series for the Evolução tab.
- * - POST → a new check-in: a multipart body carrying `weightKg`, an optional
- *   `note`, and the four required pose photos (already compressed client-side).
- *   Every field is validated with zod; each photo is stored via the R2 helper
- *   (local-disk fallback in dev/e2e), then the check-in is written for today.
- */
-
 export const GET = withStudent(
   "student.checkin.list",
-  async (_request, ctx) => {
+  async ({ ctx }) => {
     const state = await studentCheckins.listMyCheckins(ctx);
     if (!state) return notFound("Aluno não encontrado.");
     return NextResponse.json(state satisfies CheckinListDto);
@@ -33,7 +22,7 @@ export const GET = withStudent(
 
 export const POST = withStudent(
   "student.checkin.create",
-  async (request, ctx) => {
+  async ({ request, ctx }) => {
     let form: FormData;
     try {
       form = await request.formData();
@@ -41,11 +30,8 @@ export const POST = withStudent(
       return apiError("Envio inválido.", 400);
     }
 
-    // Text fields (weight + optional note).
     const parsed = checkinSubmitSchema.safeParse({
       weightKg: form.get("weightKg"),
-      // A missing/absent note is optional — coerce to "" so the string schema
-      // maps it to null instead of rejecting a null.
       note: form.get("note") ?? "",
     });
     if (!parsed.success) return validationError(parsed.error);
@@ -63,7 +49,6 @@ export const POST = withStudent(
       );
     }
 
-    // All four poses are required; each must be a valid, small (compressed) image.
     const photos: { pose: (typeof CHECKIN_POSE_VALUES)[number]; file: File }[] = [];
     for (const pose of privacy.photoConsentAt ? CHECKIN_POSE_VALUES : []) {
       const file = form.get(pose);
@@ -78,7 +63,6 @@ export const POST = withStudent(
     const studentId = await studentCheckins.getMyStudentId(ctx);
     if (!studentId) return notFound("Aluno não encontrado.");
 
-    // Store each photo, then persist the check-in referencing the stored keys.
     const stored: CheckinPhotoInput[] = [];
     for (const { pose, file } of photos) {
       const buffer = Buffer.from(await file.arrayBuffer());

@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { studentKeys } from "@/lib/student-queries";
 import { apiFetch } from "@/lib/api-client";
 import {
   formatUsage,
@@ -150,7 +151,7 @@ export default function StudentsPage() {
   }, [filter, pathname, router]);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["students"],
+    queryKey: studentKeys.list,
     queryFn: () =>
       apiFetch<{ students: StudentRosterDto[] }>("/api/students").then(
         (r) => r.students,

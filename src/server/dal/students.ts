@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, max, ne, or, sql } from "drizzle-orm";
 
 import { type Database, schema } from "@/db";
 import type { Modality, Sex, Student, StudentStatus } from "@/db/schema";
@@ -614,17 +614,6 @@ export async function setStudentStatus(
 }
 
 /**
- * Soft-removes a student. Deletion is never destructive — the row (and its
- * history) is kept, just hidden from the default roster.
- */
-export async function archiveStudent(
-  ctx: TenantContext,
-  id: string,
-): Promise<Student | null> {
-  return setStudentStatus(ctx, id, "archived");
-}
-
-/**
  * Hard-deletes a student and everything tied to it — the destructive path for
  * plans that can't archive (Free/Solo). Tenant-scoped: only a student in this
  * clinic can be removed. In one transaction: the `students` row (its invitations
@@ -701,4 +690,39 @@ export async function linkStudentAccount(
     args.studentId,
     PORTAL_INVITE_MESSAGE_KEYS,
   );
+}
+
+export type CheckinRosterEntry = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  createdAt: Date;
+  lastCheckinDate: string | null;
+};
+
+export async function listCheckinRoster(ctx: TenantContext): Promise<CheckinRosterEntry[]> {
+  return ctx.db
+    .select({
+      id: schema.student.id,
+      firstName: schema.student.firstName,
+      lastName: schema.student.lastName,
+      createdAt: schema.student.createdAt,
+      lastCheckinDate: max(schema.studentCheckin.date),
+    })
+    .from(schema.student)
+    .leftJoin(
+      schema.studentCheckin,
+      and(
+        eq(schema.studentCheckin.studentId, schema.student.id),
+        eq(schema.studentCheckin.clinicId, ctx.clinicId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.student.clinicId, ctx.clinicId),
+        eq(schema.student.status, "active"),
+        isNotNull(schema.student.phone),
+      ),
+    )
+    .groupBy(schema.student.id);
 }

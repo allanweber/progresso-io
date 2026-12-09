@@ -1,24 +1,16 @@
 import { NextResponse } from "next/server";
 
 import { exercises } from "@/server/dal";
-import { isUuid, notFound } from "@/server/api";
+import { z } from "@/lib/validation";
+import { notFound, uuidSchema } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 
-/**
- * Removes one of this clinic's own substitution rules from an exercise. Coach-
- * only; the DAL scopes the delete by `clinicId` and the main exercise, so base
- * rules and other clinics' rules are never touched (a non-own id yields a 404).
- */
-type Params = { params: Promise<{ id: string; subId: string }> };
-
-export const DELETE = withCoach<Params>(
+export const DELETE = withCoach(
   "exercises.substitution.remove",
-  async (_request, ctx, { params }) => {
-    const { id, subId } = await params;
-    if (!isUuid(id) || !isUuid(subId)) {
-      return notFound("Substituição não encontrada.");
-    }
+  { params: z.object({ id: uuidSchema, subId: uuidSchema }) },
+  async ({ ctx, params }) => {
+    const { id, subId } = params;
 
     const removed = await exercises.removeExerciseSubstitution(ctx, id, subId);
     if (!removed) return notFound("Substituição não encontrada.");

@@ -60,7 +60,7 @@ Follows the written-in-stone frontend rules:
   validates input with **zod** (`clinicSettingsSchema` in
   `src/lib/clinic-settings.ts`) and derives the tenant via `getTenantContext()`.
 - All DB access goes through the **DAL** (`src/server/dal/clinics.ts`):
-  `getClinicSettings`, `updateClinicSettings`, `isSubdomainTaken`.
+  `getClinicSettings`, `updateClinicSettings`.
 - The form uses **TanStack Form**; one "Salvar alterações" button saves both real
   sections in a single `PUT`.
 

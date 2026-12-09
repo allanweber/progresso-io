@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { studentKeys } from "@/lib/student-queries";
 import { apiFetch } from "@/lib/api-client";
 import {
   ANAMNESIS_MODALITY_LABELS,
@@ -55,7 +56,7 @@ export default function AnamnesisDetailPage() {
   // The roster, loaded only when the coach opens the picker. Archived alunos
   // are dropped — assigning an anamnese to someone who left is never intended.
   const students = useQuery({
-    queryKey: ["students"],
+    queryKey: studentKeys.list,
     queryFn: () =>
       apiFetch<{ students: StudentRosterDto[] }>("/api/students").then((r) =>
         r.students.filter((s) => s.status !== "archived"),
@@ -96,7 +97,7 @@ export default function AnamnesisDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["anamnesis", id] });
       queryClient.invalidateQueries({ queryKey: ["anamneses"] });
-      queryClient.invalidateQueries({ queryKey: ["student-anamnesis", studentId] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.anamnesis(studentId) });
       setAssignOpen(false);
       router.push(`/coach/students/${studentId}`);
     },

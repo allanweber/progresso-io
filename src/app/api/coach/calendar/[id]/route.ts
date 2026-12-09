@@ -3,14 +3,7 @@ import { NextResponse } from "next/server";
 import { calendarEventInputSchema } from "@/lib/calendar";
 import { calendarEvents, plans } from "@/server/dal";
 import { CalendarValidationError } from "@/server/dal/calendar-events";
-import {
-  fieldConflict,
-  forbidden,
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { fieldConflict, forbidden, idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 
@@ -20,30 +13,16 @@ function calendarLocked() {
   );
 }
 
-type Params = { params: Promise<{ id: string }> };
-
-/**
- * Edit / delete a single manual calendar event. Coach-only, plan-gated, and
- * tenant-scoped through the DAL (only this clinic's events are reachable — the
- * DAL's WHERE includes `clinicId`). Derived check-in markers have no id and
- * never reach this route.
- */
-export const PATCH = withCoach<Params>(
+export const PATCH = withCoach(
   "coach.calendar.update",
-  async (request, ctx, { params }) => {
-    if (!(await plans.canUseCalendar(ctx))) return calendarLocked();
+  { params: idParams, body: calendarEventInputSchema },
+  async ({ ctx, params, body }) => {
+    if (!(await plans.getEntitlements(ctx)).calendar) return calendarLocked();
 
-    const { id } = await params;
-    if (!isUuid(id)) return notFound();
-
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = calendarEventInputSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
+    const { id } = params;
 
     try {
-      const updated = await calendarEvents.updateEvent(ctx, id, parsed.data);
+      const updated = await calendarEvents.updateEvent(ctx, id, body);
       if (!updated) return notFound("Evento não encontrado.");
       logger.info("calendar.event_updated", { eventId: id });
       return NextResponse.json({ event: { id: updated.id } });
@@ -58,13 +37,13 @@ export const PATCH = withCoach<Params>(
   },
 );
 
-export const DELETE = withCoach<Params>(
+export const DELETE = withCoach(
   "coach.calendar.delete",
-  async (_request, ctx, { params }) => {
-    if (!(await plans.canUseCalendar(ctx))) return calendarLocked();
+  { params: idParams },
+  async ({ ctx, params }) => {
+    if (!(await plans.getEntitlements(ctx)).calendar) return calendarLocked();
 
-    const { id } = await params;
-    if (!isUuid(id)) return notFound();
+    const { id } = params;
 
     const removed = await calendarEvents.deleteEvent(ctx, id);
     if (!removed) return notFound("Evento não encontrado.");

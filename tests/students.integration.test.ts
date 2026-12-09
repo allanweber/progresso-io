@@ -106,7 +106,7 @@ describe("student CRUD (tenant-scoped)", () => {
   it("archives (soft) and excludes archived from the seat count", async () => {
     const before = await studentsDal.countStudents(ctx);
     const [student] = await studentsDal.listStudents(ctx);
-    const archived = await studentsDal.archiveStudent(ctx, student.id);
+    const archived = await studentsDal.setStudentStatus(ctx, student.id, "archived");
     expect(archived?.status).toBe("archived");
 
     const after = await studentsDal.countStudents(ctx);
@@ -133,7 +133,7 @@ describe("student CRUD (tenant-scoped)", () => {
 
 describe("plan limits", () => {
   it("reads the cap for the clinic's plan (free = 3)", async () => {
-    const limit = await plans.getStudentLimit(ctx);
+    const limit = (await plans.getEntitlements(ctx)).maxStudents;
     expect(limit).toBe(3);
   });
 
@@ -142,7 +142,7 @@ describe("plan limits", () => {
       .update(schema.clinic)
       .set({ plan: "enterprise" })
       .where(eq(schema.clinic.id, ctxB.clinicId));
-    const limit = await plans.getStudentLimit(ctxB);
+    const limit = (await plans.getEntitlements(ctxB)).maxStudents;
     expect(limit).toBeNull();
   });
 });

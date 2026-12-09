@@ -78,27 +78,28 @@ beforeAll(async () => {
 describe("plan limits (coach cap + WhatsApp gate)", () => {
   it("reads the full plan capabilities for the tenant", async () => {
     const owner = await ownerContext("limits@example.com", "Owner", "clinica");
-    const limits = await plans.getPlanLimits(owner);
+    const limits = await plans.getEntitlements(owner);
     expect(limits).toEqual({
       maxStudents: 100,
       maxCoaches: 3,
       whatsapp: true,
       archive: true,
       calendar: true,
+      brandedPortal: true,
       aiGenerations: 25,
       plan: "clinica",
       effectivePlan: "clinica",
       trialActive: false,
       trialEndsAt: null,
     });
-    expect(await plans.getCoachLimit(owner)).toBe(3);
-    expect(await plans.canUseWhatsapp(owner)).toBe(true);
+    expect((await plans.getEntitlements(owner)).maxCoaches).toBe(3);
+    expect((await plans.getEntitlements(owner)).whatsapp).toBe(true);
   });
 
   it("disables WhatsApp on the free plan", async () => {
     const free = await ownerContext("free@example.com", "Free Owner", "free");
-    expect(await plans.canUseWhatsapp(free)).toBe(false);
-    expect(await plans.getCoachLimit(free)).toBe(1);
+    expect((await plans.getEntitlements(free)).whatsapp).toBe(false);
+    expect((await plans.getEntitlements(free)).maxCoaches).toBe(1);
   });
 });
 

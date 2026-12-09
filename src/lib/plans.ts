@@ -124,19 +124,32 @@ export function trialPlanFor(intendedPlan: Plan | null): Plan {
  * gate resolve it identically, so a coach can never be told they have a feature
  * on one screen and refused it on another.
  */
-export function effectivePlanOf(
-  clinic: { plan: Plan; intendedPlan: Plan | null; trialEndsAt: Date | null },
-  now: Date,
-): Plan {
+export type PlanState = {
+  plan: Plan;
+  intendedPlan: Plan | null;
+  trialEndsAt: Date | null;
+};
+
+export function effectivePlanOf(clinic: PlanState, now: Date): Plan {
   return isTrialActive(clinic.plan, clinic.trialEndsAt, now)
     ? trialPlanFor(clinic.intendedPlan)
     : clinic.plan;
 }
 
+const BRANDED_PORTAL_PLANS: readonly Plan[] = ["solo", "clinica", "enterprise"];
+
+export function canUseBrandedPortal(plan: Plan): boolean {
+  return BRANDED_PORTAL_PLANS.includes(plan);
+}
+
+export function hasBrandedPortal(clinic: PlanState, now: Date): boolean {
+  return canUseBrandedPortal(effectivePlanOf(clinic, now));
+}
+
 /**
  * A trial applies only to a clinic still on `free`, and only until it ends.
  *
- * Pure so both the per-tenant lookup (`getPlanLimits`) and the cross-tenant
+ * Pure so both the per-tenant lookup (`getEntitlements`) and the cross-tenant
  * admin sweep decide it identically — an admin screen that disagreed with the
  * coach's own credit counter would be worse than no screen.
  */

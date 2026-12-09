@@ -30,6 +30,14 @@ Every server action and route handler **MUST** validate all external input (`For
 - On failure, return a friendly PT-BR message — do not proceed with unvalidated data.
 - Validating shape is not authorization: still derive identity/tenant from the session, never from the validated payload.
 
+# Route handlers: declare the inputs to the guard
+
+Give the route inputs to `withCoach`, `withStudent`, or `withAdmin` as zod schemas: `withCoach(name, { params: idParams, body: schema }, async ({ ctx, params, body }) => …)`. The guard reads the JSON, parses each part, and answers 404, 400, or 422 before the handler runs. Use the shared `idParams`, `versionParams`, and `appOrigin` from `@/server/api`.
+
+Do not declare `body: z.unknown()`. If a rule depends on the plan, the domain module checks it and returns a reason. Use `readJson` and `isUuid` only in public routes that use `withRoute` without a guard.
+
+When a domain module returns `{ ok: false, reason }`, map each reason in one exhaustive `switch` in the route (see `docs/adr/0004-domain-modules-return-typed-results.md`).
+
 # Data Access Layer: all DB access goes through the DAL (written in stone)
 
 All database access for tenant data **MUST** go through the DAL in `src/server/dal/*`. Do **not** import `db` and query tenant tables directly from components, server actions, or routes.

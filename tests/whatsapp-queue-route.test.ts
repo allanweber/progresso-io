@@ -12,7 +12,7 @@ const canUseWhatsapp = vi.fn(async () => true);
 const markHandedOff = vi.fn();
 const dismissQueued = vi.fn();
 vi.mock("@/server/dal", () => ({
-  plans: { canUseWhatsapp: () => canUseWhatsapp() },
+  plans: { getEntitlements: async () => ({ whatsapp: await canUseWhatsapp() }) },
   whatsapp: {
     markHandedOff: (...args: unknown[]) => markHandedOff(...args),
     dismissQueued: (...args: unknown[]) => dismissQueued(...args),

@@ -1,8 +1,10 @@
-import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { DB } from "@/db";
 import { schema } from "@/db";
+import type { DietListQuery } from "@/lib/diets";
 import type { TenantContext } from "@/server/tenant";
+import { pageWindow, tokenMatches, unaccented, visibleTo } from "@/server/dal/scope";
 
 /** The transaction handle drizzle hands the `db.transaction(async (tx) => …)` callback. */
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
@@ -22,7 +24,6 @@ type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
  */
 
 const DEFAULT_PAGE_SIZE = 25;
-const MAX_PAGE_SIZE = 100;
 
 /** Whether a diet is a shared base template or the clinic's own. */
 export type DietOrigin = "base" | "clinic";
@@ -43,13 +44,7 @@ export type DietListItem = {
   updatedAt: Date;
 };
 
-export type DietListParams = {
-  search?: string;
-  /** Include archived diets (the listing hides them by default). */
-  includeArchived?: boolean;
-  page?: number;
-  pageSize?: number;
-};
+export type DietListParams = Partial<DietListQuery>;
 
 export type DietListResult = {
   items: DietListItem[];
@@ -152,26 +147,11 @@ function sumMacros(list: DietMacros[]): DietMacros {
   );
 }
 
-/** The tenant scope shared by every diet read: base templates + this clinic's. */
-function visibleDiet(ctx: TenantContext) {
-  return or(
-    isNull(schema.diet.clinicId),
-    eq(schema.diet.clinicId, ctx.clinicId),
-  );
-}
-
 /** Builds the WHERE for the listing: tenant scope + archived + search. */
 function listWhere(ctx: TenantContext, params: DietListParams) {
-  const conds = [visibleDiet(ctx)];
-  if (!params.includeArchived) conds.push(eq(schema.diet.archived, false));
-  const term = params.search?.trim();
-  if (term) {
-    for (const token of term.split(/\s+/)) {
-      conds.push(
-        sql`unaccent(lower(${schema.diet.name})) like '%' || unaccent(lower(${token})) || '%'`,
-      );
-    }
-  }
+  const conds = [visibleTo(ctx, schema.diet.clinicId)];
+  if (!params.archived) conds.push(eq(schema.diet.archived, false));
+  conds.push(...tokenMatches(unaccented(schema.diet.name), params.search));
   return and(...conds);
 }
 
@@ -184,11 +164,7 @@ export async function listDiets(
   ctx: TenantContext,
   params: DietListParams = {},
 ): Promise<DietListResult> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(
-    MAX_PAGE_SIZE,
-    Math.max(1, Math.trunc(params.pageSize ?? DEFAULT_PAGE_SIZE)),
-  );
+  const { page, pageSize, offset } = pageWindow(params, DEFAULT_PAGE_SIZE);
   const where = listWhere(ctx, params);
 
   const rows = await ctx.db
@@ -243,7 +219,7 @@ export async function listDiets(
     .where(where)
     .orderBy(desc(schema.diet.updatedAt), asc(schema.diet.id))
     .limit(pageSize)
-    .offset((page - 1) * pageSize);
+    .offset(offset);
 
   const [{ total }] = await ctx.db
     .select({ total: count() })
@@ -275,7 +251,7 @@ export async function getDiet(
   const [row] = await ctx.db
     .select()
     .from(schema.diet)
-    .where(and(eq(schema.diet.id, id), visibleDiet(ctx)));
+    .where(and(eq(schema.diet.id, id), visibleTo(ctx, schema.diet.clinicId)));
   if (!row) return null;
 
   const meals = await ctx.db
@@ -385,10 +361,7 @@ export async function getDiet(
         .where(
           and(
             inArray(schema.foodSubstitution.foodId, itemFoodIds),
-            or(
-              isNull(schema.foodSubstitution.clinicId),
-              eq(schema.foodSubstitution.clinicId, ctx.clinicId),
-            ),
+            visibleTo(ctx, schema.foodSubstitution.clinicId),
           ),
         )
     : [];
@@ -519,7 +492,7 @@ async function allFoodsVisible(
     .where(
       and(
         inArray(schema.food.id, foodIds),
-        or(isNull(schema.food.clinicId), eq(schema.food.clinicId, ctx.clinicId)),
+        visibleTo(ctx, schema.food.clinicId),
       ),
     );
   return rows.length === foodIds.length;

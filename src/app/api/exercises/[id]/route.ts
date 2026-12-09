@@ -2,22 +2,15 @@ import { NextResponse } from "next/server";
 
 import { exerciseFormSchema } from "@/lib/exercises";
 import { exercises } from "@/server/dal";
-import {
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 
-type Params = { params: Promise<{ id: string }> };
-
-export const GET = withCoach<Params>(
+export const GET = withCoach(
   "exercises.detail",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Exercício não encontrado.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const exercise = await exercises.getExercise(ctx, id);
     if (!exercise) return notFound("Exercício não encontrado.");
@@ -26,19 +19,13 @@ export const GET = withCoach<Params>(
   },
 );
 
-export const PUT = withCoach<Params>(
+export const PUT = withCoach(
   "exercises.update",
-  async (request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Exercício não encontrado.");
+  { params: idParams, body: exerciseFormSchema },
+  async ({ ctx, params, body }) => {
+    const { id } = params;
 
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = exerciseFormSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
-
-    const exercise = await exercises.updateExercise(ctx, id, parsed.data);
+    const exercise = await exercises.updateExercise(ctx, id, body);
     if (!exercise) {
       return notFound("Exercício não encontrado ou não editável.");
     }
@@ -47,11 +34,11 @@ export const PUT = withCoach<Params>(
   },
 );
 
-export const DELETE = withCoach<Params>(
+export const DELETE = withCoach(
   "exercises.archive",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Exercício não encontrado.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const exercise = await exercises.archiveExercise(ctx, id);
     if (!exercise) {

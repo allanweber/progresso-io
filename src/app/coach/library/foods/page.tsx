@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   createColumnHelper,
@@ -41,9 +41,11 @@ import {
 import { FavoriteButton } from "@/components/foods/favorite-button";
 import { SubstituteBadge } from "@/components/foods/substitute-badge";
 import { apiFetch } from "@/lib/api-client";
+import { pageQuery, useCatalogFilters } from "@/lib/catalog-filters";
 import {
   FOOD_SORTS,
   FOOD_TYPE_LABELS,
+  foodListQuerySchema,
   ORIGIN_LABELS,
   type FoodGroupOption,
   type FoodListItemDto,
@@ -54,6 +56,11 @@ import {
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
+const FILTERS = foodListQuerySchema.omit({
+  search: true,
+  page: true,
+  pageSize: true,
+});
 const CHIP =
   "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const CHIP_OFF = "border-border bg-card text-foreground hover:border-primary";
@@ -83,92 +90,15 @@ const columnHelper = createColumnHelper<FoodListItemDto>();
 
 export default function LibraryFoodsPage() {
   const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  // Seed filter state from the URL so returning from a food's detail page
-  // restores the exact filtered/sorted list the coach left.
-  const [searchInput, setSearchInput] = useState(
-    () => searchParams.get("search") ?? "",
-  );
-  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
-  const [group, setGroup] = useState(() => searchParams.get("group") ?? "");
-  const [type, setType] = useState<FoodType | "">(
-    () => (searchParams.get("type") as FoodType | null) ?? "",
-  );
-  const [favoritesOnly, setFavoritesOnly] = useState(
-    () => searchParams.get("favorite") === "true",
-  );
-  const [sort, setSort] = useState<Sort>(
-    () => (searchParams.get("sort") as Sort | null) ?? "description",
-  );
-  const [dir, setDir] = useState<"asc" | "desc">(() =>
-    searchParams.get("dir") === "desc" ? "desc" : "asc",
-  );
-  // The page lives in the URL, and paginating is a real navigation (push), so
-  // browser back/forward walk the pages. The filters are mirrored with replace
-  // instead — they must never build up history. Page 1 is the default, so it
-  // stays out of the URL.
+  const { searchInput, setSearchInput, search, filters, setFilters, query, page, goToPage } =
+    useCatalogFilters(FILTERS);
+  const { group, type, favorite: favoritesOnly, sort = "description", dir = "asc" } = filters;
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const page = Number(searchParams.get("page")) || 1;
-
-  function goToPage(next: number) {
-    const p = new URLSearchParams(searchParams.toString());
-    if (next > 1) p.set("page", String(next));
-    else p.delete("page");
-    const qs = p.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }
-
-  // Debounce the free-text search so we don't refetch on every keystroke.
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput.trim()), 300);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  // Mirror the active filters into the URL (replace, no history spam) so the
-  // list is restorable on back-navigation and shareable as a link.
-  // On mount the URL already carries these filters (the state was seeded from
-  // it), so skip that pass: writing here would strip the ?page= the coach
-  // arrived on. A later write is a real filter change, and it drops the page —
-  // new filters start at the first page.
-  const firstMirror = useRef(true);
-  useEffect(() => {
-    if (firstMirror.current) {
-      firstMirror.current = false;
-      return;
-    }
-    const p = new URLSearchParams();
-    if (search) p.set("search", search);
-    if (group) p.set("group", group);
-    if (type) p.set("type", type);
-    if (favoritesOnly) p.set("favorite", "true");
-    if (!search) {
-      if (sort !== "description") p.set("sort", sort);
-      if (dir !== "asc") p.set("dir", dir);
-    }
-    const qs = p.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [search, group, type, favoritesOnly, sort, dir, pathname, router]);
-
-  const query = useMemo(() => {
-    const p = new URLSearchParams();
-    if (search) p.set("search", search);
-    if (group) p.set("group", group);
-    if (type) p.set("type", type);
-    if (favoritesOnly) p.set("favorite", "true");
-    // A search ranks by relevance, so the column sort only applies when idle.
-    if (!search) {
-      p.set("sort", sort);
-      p.set("dir", dir);
-    }
-    p.set("page", String(page));
-    p.set("pageSize", String(PAGE_SIZE));
-    return p.toString();
-  }, [search, group, type, favoritesOnly, sort, dir, page]);
+  const listQuery = pageQuery(query, page, PAGE_SIZE);
 
   const { data, isLoading, isError, error, isFetching } = useQuery({
-    queryKey: ["foods", query],
-    queryFn: () => apiFetch<FoodListResponse>(`/api/foods?${query}`),
+    queryKey: ["foods", listQuery],
+    queryFn: () => apiFetch<FoodListResponse>(`/api/foods?${listQuery}`),
     placeholderData: keepPreviousData,
   });
 
@@ -189,11 +119,8 @@ export default function LibraryFoodsPage() {
 
   function toggleSort(col: Sort) {
     if (search) return; // sort is disabled while searching (ranked by relevance)
-    if (sort === col) setDir((d) => (d === "asc" ? "desc" : "asc"));
-    else {
-      setSort(col);
-      setDir(col === "description" ? "asc" : "desc");
-    }
+    if (sort === col) setFilters({ dir: dir === "asc" ? "desc" : "asc" });
+    else setFilters({ sort: col, dir: col === "description" ? "asc" : "desc" });
   }
 
   const sortIcon = (col: Sort) =>
@@ -385,7 +312,7 @@ export default function LibraryFoodsPage() {
         {group && (
           <button
             type="button"
-            onClick={() => setGroup("")}
+            onClick={() => setFilters({ group: undefined })}
             aria-label={`Remover filtro: ${groupName}`}
             className={cn(CHIP, CHIP_ON)}
           >
@@ -396,7 +323,7 @@ export default function LibraryFoodsPage() {
         <button
           type="button"
           aria-pressed={favoritesOnly}
-          onClick={() => setFavoritesOnly((v) => !v)}
+          onClick={() => setFilters({ favorite: !favoritesOnly })}
           className={cn(CHIP, favoritesOnly ? CHIP_ON : CHIP_OFF)}
         >
           <Star className={cn("size-4", favoritesOnly && "fill-amber-400 text-amber-400")} />
@@ -408,7 +335,7 @@ export default function LibraryFoodsPage() {
             key={t}
             type="button"
             aria-pressed={type === t}
-            onClick={() => setType(type === t ? "" : t)}
+            onClick={() => setFilters({ type: type === t ? undefined : t })}
             className={cn(CHIP, type === t ? CHIP_ON : CHIP_OFF)}
           >
             {TYPE_CHIP_LABELS[t]}
@@ -593,7 +520,7 @@ export default function LibraryFoodsPage() {
               <button
                 type="button"
                 aria-pressed={!group}
-                onClick={() => setGroup("")}
+                onClick={() => setFilters({ group: undefined })}
                 className={cn(CHIP, !group ? CHIP_ON : CHIP_OFF)}
               >
                 Qualquer grupo
@@ -603,7 +530,7 @@ export default function LibraryFoodsPage() {
                   key={g.slug}
                   type="button"
                   aria-pressed={group === g.slug}
-                  onClick={() => setGroup(g.slug)}
+                  onClick={() => setFilters({ group: g.slug })}
                   className={cn(CHIP, group === g.slug ? CHIP_ON : CHIP_OFF)}
                 >
                   {g.name}
@@ -615,7 +542,7 @@ export default function LibraryFoodsPage() {
           <div className="mt-6 flex flex-col gap-2">
             <Button onClick={() => setFiltersOpen(false)}>Pronto</Button>
             {group && (
-              <Button variant="ghost" onClick={() => setGroup("")}>
+              <Button variant="ghost" onClick={() => setFilters({ group: undefined })}>
                 Limpar filtros
               </Button>
             )}

@@ -13,7 +13,7 @@ import {
 } from "@/lib/foods";
 import type { AnamnesisModality, AnamnesisObjective } from "@/lib/anamneses";
 import type { StudentDto } from "@/lib/students";
-import { z } from "@/lib/validation";
+import { queryFlag, z } from "@/lib/validation";
 
 /**
  * Client-safe admin domain: the DTOs the admin screens read and the zod schema
@@ -130,7 +130,7 @@ export const adminFoodListQuerySchema = z.object({
   type: z.enum(["ingrediente", "preparacao"]).optional(),
   origin: z.enum(["base", "clinic"]).optional(),
   clinic: z.string().uuid("Clínica inválida.").optional(),
-  archived: z.boolean().optional(),
+  archived: queryFlag,
   page: z.coerce.number().int().min(1).max(100_000).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
   sort: z.enum(FOOD_SORTS).optional(),
@@ -194,7 +194,7 @@ export type AdminFoodDetailDto = {
 export const adminExerciseListQuerySchema = exerciseListQuerySchema.extend({
   origin: z.enum(["base", "clinic"]).optional(),
   clinic: z.string().uuid("Clínica inválida.").optional(),
-  archived: z.boolean().optional(),
+  archived: queryFlag,
 });
 export type AdminExerciseListQuery = z.output<typeof adminExerciseListQuerySchema>;
 

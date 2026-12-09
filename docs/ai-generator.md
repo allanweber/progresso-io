@@ -64,7 +64,7 @@ abstraction while it is still forming.
   generations, because they are two model calls. Free's single credit buys a
   workout *or* a diet — enough to prove quality and immediately insufficient,
   which is the job of a free tier on the flagship feature.
-- **A trial grants Solo's 10.** It falls out of `getPlanLimits` for free, and a
+- **A trial grants Solo's 10.** It falls out of `getEntitlements` for free, and a
   trial that withholds the flagship feature is a trial of the wrong product.
 - **The quota is a `count(*)`, never a stored counter** — the same reasoning as
   `clinic.trial_ends_at`: a counter needs a cron to reset and drifts when a write
@@ -81,8 +81,8 @@ abstraction while it is still forming.
   `docs/monetization.md` §4(a). Do not argue these numbers from a spreadsheet.
 
 Plumbing follows the existing capability pattern: `plan_limit.ai_generations`
-(`NULL` = unlimited) + `clinic.ai_generations_override` + a `getAiGenerationLimit`
-helper alongside the six in `src/server/dal/plans.ts`.
+(`NULL` = unlimited) + `clinic.ai_generations_override` + the `aiGenerations` field of
+`getEntitlements` in `src/server/dal/plans.ts`.
 
 > One deliberate inversion: for every other capability a missing `plan_limit` row
 > falls back to *permissive*. AI credits fall back to the plan's **coded default**
@@ -669,7 +669,7 @@ Four details that are not incidental:
   admin needs to know which.
 - **The allowance shown is resolved by the same code the coach's own counter
   uses** (`resolveAiGenerations` in `src/lib/plans.ts`, shared with
-  `getPlanLimits`). An admin screen that disagreed with the coach's credit line
+  `getEntitlements`). An admin screen that disagreed with the coach's credit line
   would be worse than no screen — including the trial case, where a `free` clinic
   gets Solo's 10 and the row says so.
 

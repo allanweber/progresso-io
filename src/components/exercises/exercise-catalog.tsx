@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   ChevronRight,
@@ -25,22 +24,29 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiFetch } from "@/lib/api-client";
-import type { AdminExerciseListItemDto, ClinicOption } from "@/lib/admin";
+import { pageQuery, useCatalogFilters } from "@/lib/catalog-filters";
+import {
+  adminExerciseListQuerySchema,
+  type AdminExerciseListItemDto,
+  type ClinicOption,
+} from "@/lib/admin";
 import {
   BODY_PART_LABELS,
   CATEGORY_LABELS,
   EQUIPMENT_LABELS,
   EXERCISE_BODY_PARTS,
   TARGET_LABELS,
-  type ExerciseBodyPart,
-  type ExerciseCategory,
-  type ExerciseEquipment,
   type ExerciseListItemDto,
   type ExerciseListResponse,
 } from "@/lib/exercises";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 40;
+const FILTERS = adminExerciseListQuerySchema.omit({
+  search: true,
+  page: true,
+  pageSize: true,
+});
 const VIEW_KEY = "exercise-view";
 const VIEW_EVENT = "exercise-view-change";
 
@@ -103,28 +109,9 @@ export function ExerciseCatalog({
   createHref?: string;
   admin?: boolean;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
-  const [searchInput, setSearchInput] = useState(() => searchParams.get("search") ?? "");
-  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
-  const [bodyPart, setBodyPart] = useState<ExerciseBodyPart | "">(
-    () => (searchParams.get("bodyPart") as ExerciseBodyPart | null) ?? "",
-  );
-  const [category, setCategory] = useState<ExerciseCategory | "">(
-    () => (searchParams.get("category") as ExerciseCategory | null) ?? "",
-  );
-  const [equipment, setEquipment] = useState<ExerciseEquipment | "">(
-    () => (searchParams.get("equipment") as ExerciseEquipment | null) ?? "",
-  );
-  const [origin, setOrigin] = useState<"" | "base" | "clinic">(
-    () => (searchParams.get("origin") as "base" | "clinic" | null) ?? "",
-  );
-  const [clinic, setClinic] = useState(() => searchParams.get("clinic") ?? "");
-  const [includeArchived, setIncludeArchived] = useState(
-    () => searchParams.get("archived") === "true",
-  );
+  const { searchInput, setSearchInput, search, filters, setFilters, query: filterQuery } =
+    useCatalogFilters(FILTERS, 250);
+  const { bodyPart, category, equipment, origin, clinic, archived: includeArchived } = filters;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const view = useSyncExternalStore(subscribeView, readView, () => "list" as View);
   const layout = LAYOUTS[view];
@@ -142,42 +129,12 @@ export function ExerciseCatalog({
     enabled: admin,
   });
 
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput.trim()), 250);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  const filterQuery = useMemo(() => {
-    const p = new URLSearchParams();
-    if (search) p.set("search", search);
-    if (bodyPart) p.set("bodyPart", bodyPart);
-    if (category) p.set("category", category);
-    if (equipment) p.set("equipment", equipment);
-    if (origin) p.set("origin", origin);
-    if (clinic) p.set("clinic", clinic);
-    if (includeArchived) p.set("archived", "true");
-    return p.toString();
-  }, [search, bodyPart, category, equipment, origin, clinic, includeArchived]);
-
-  const firstMirror = useRef(true);
-  useEffect(() => {
-    if (firstMirror.current) {
-      firstMirror.current = false;
-      return;
-    }
-    router.replace(filterQuery ? `${pathname}?${filterQuery}` : pathname, { scroll: false });
-  }, [filterQuery, pathname, router]);
-
   const { data, isLoading, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useInfiniteQuery({
       queryKey: [apiBase, filterQuery],
       initialPageParam: 1,
-      queryFn: ({ pageParam }) => {
-        const p = new URLSearchParams(filterQuery);
-        p.set("page", String(pageParam));
-        p.set("pageSize", String(PAGE_SIZE));
-        return apiFetch<Response>(`${apiBase}?${p.toString()}`);
-      },
+      queryFn: ({ pageParam }) =>
+        apiFetch<Response>(`${apiBase}?${pageQuery(filterQuery, pageParam, PAGE_SIZE)}`),
       getNextPageParam: (last) =>
         last.page * last.pageSize < last.total ? last.page + 1 : undefined,
     });
@@ -291,7 +248,7 @@ export function ExerciseCatalog({
         {category && (
           <button
             type="button"
-            onClick={() => setCategory("")}
+            onClick={() => setFilters({ category: undefined })}
             aria-label={`Remover filtro: ${CATEGORY_LABELS[category]}`}
             className={cn(CHIP, CHIP_ON)}
           >
@@ -302,7 +259,7 @@ export function ExerciseCatalog({
         {equipment && (
           <button
             type="button"
-            onClick={() => setEquipment("")}
+            onClick={() => setFilters({ equipment: undefined })}
             aria-label={`Remover filtro: ${EQUIPMENT_LABELS[equipment]}`}
             className={cn(CHIP, CHIP_ON)}
           >
@@ -315,7 +272,7 @@ export function ExerciseCatalog({
             key={b}
             type="button"
             aria-pressed={bodyPart === b}
-            onClick={() => setBodyPart(bodyPart === b ? "" : b)}
+            onClick={() => setFilters({ bodyPart: bodyPart === b ? undefined : b })}
             className={cn(CHIP, bodyPart === b ? CHIP_ON : CHIP_OFF)}
           >
             {BODY_PART_LABELS[b]}
@@ -428,8 +385,8 @@ export function ExerciseCatalog({
                   <button
                     key={value || "all"}
                     type="button"
-                    aria-pressed={origin === value}
-                    onClick={() => setOrigin(value)}
+                    aria-pressed={(origin ?? "") === value}
+                    onClick={() => setFilters({ origin: value || undefined })}
                     className={cn(CHIP, origin === value ? CHIP_ON : CHIP_OFF)}
                   >
                     {label}
@@ -437,8 +394,8 @@ export function ExerciseCatalog({
                 ))}
               </div>
               <select
-                value={clinic}
-                onChange={(e) => setClinic(e.target.value)}
+                value={clinic ?? ""}
+                onChange={(e) => setFilters({ clinic: e.target.value })}
                 aria-label="Clínica"
                 className="mt-3 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground"
               >
@@ -453,7 +410,7 @@ export function ExerciseCatalog({
                 <input
                   type="checkbox"
                   checked={includeArchived}
-                  onChange={(e) => setIncludeArchived(e.target.checked)}
+                  onChange={(e) => setFilters({ archived: e.target.checked })}
                   className="size-4 accent-primary"
                 />
                 Incluir arquivados
@@ -470,7 +427,7 @@ export function ExerciseCatalog({
                 <button
                   type="button"
                   aria-pressed={!category}
-                  onClick={() => setCategory("")}
+                  onClick={() => setFilters({ category: undefined })}
                   className={cn(CHIP, !category ? CHIP_ON : CHIP_OFF)}
                 >
                   Qualquer tipo
@@ -480,7 +437,7 @@ export function ExerciseCatalog({
                     key={c}
                     type="button"
                     aria-pressed={category === c}
-                    onClick={() => setCategory(c)}
+                    onClick={() => setFilters({ category: c })}
                     className={cn(CHIP, category === c ? CHIP_ON : CHIP_OFF)}
                   >
                     {CATEGORY_LABELS[c]}
@@ -499,7 +456,7 @@ export function ExerciseCatalog({
                 <button
                   type="button"
                   aria-pressed={!equipment}
-                  onClick={() => setEquipment("")}
+                  onClick={() => setFilters({ equipment: undefined })}
                   className={cn(CHIP, !equipment ? CHIP_ON : CHIP_OFF)}
                 >
                   Qualquer equipamento
@@ -509,7 +466,7 @@ export function ExerciseCatalog({
                     key={e}
                     type="button"
                     aria-pressed={equipment === e}
-                    onClick={() => setEquipment(e)}
+                    onClick={() => setFilters({ equipment: e })}
                     className={cn(CHIP, equipment === e ? CHIP_ON : CHIP_OFF)}
                   >
                     {EQUIPMENT_LABELS[e]}
@@ -524,13 +481,15 @@ export function ExerciseCatalog({
             {sheetCount > 0 && (
               <Button
                 variant="ghost"
-                onClick={() => {
-                  setCategory("");
-                  setEquipment("");
-                  setOrigin("");
-                  setClinic("");
-                  setIncludeArchived(false);
-                }}
+                onClick={() =>
+                  setFilters({
+                    category: undefined,
+                    equipment: undefined,
+                    origin: undefined,
+                    clinic: undefined,
+                    archived: false,
+                  })
+                }
               >
                 Limpar filtros
               </Button>

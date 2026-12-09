@@ -109,7 +109,7 @@ describe("admin anamnese DAL", () => {
     expect(clinic.total).toBe(1);
 
     const beta = await admin.listAnamnesesAcrossClinics(db as unknown as DB, {
-      clinicId: clinicB,
+      clinic: clinicB,
     });
     expect(beta.total).toBe(0);
   });

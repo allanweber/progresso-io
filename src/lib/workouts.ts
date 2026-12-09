@@ -8,7 +8,7 @@ import {
   type ExerciseOrigin,
   type ExerciseTarget,
 } from "@/lib/exercises";
-import { z } from "@/lib/validation";
+import { queryFlag, z } from "@/lib/validation";
 import {
   WORKOUT_TECHNIQUES,
   type WorkoutTechnique,
@@ -288,7 +288,7 @@ export type WorkoutMutationResponse = { workout: { id: string } };
 /** Query for the Treinos listing. All optional; validated before the DAL. */
 export const workoutListQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
-  includeArchived: z.boolean().optional(),
+  archived: queryFlag,
   page: z.coerce.number().int().min(1).max(100_000).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
@@ -408,7 +408,6 @@ const sessionSchema = z.object({
  * The full workout write payload (the whole tree), shared by the template
  * create/edit routes and the student-workout draft/publish routes. `name` is
  * required; everything else may be empty so a coach can save an empty draft.
- * Its output matches the DAL's `WorkoutWriteInput`.
  */
 export const workoutFormSchema = z.object({
   name: z
@@ -433,6 +432,42 @@ export const workoutFormSchema = z.object({
 
 export type WorkoutFormInput = z.input<typeof workoutFormSchema>;
 export type WorkoutFormValues = z.output<typeof workoutFormSchema>;
+
+export function ownSubstitutes(substitutes: WorkoutExerciseSubstituteDto[]) {
+  return substitutes.filter((sub) => sub.source === "custom");
+}
+
+export type WorkoutSource = {
+  name: string;
+  notes: string | null;
+  cardio: string | null;
+  sessions: WorkoutSessionDto[];
+};
+
+export function detailToInput(workout: WorkoutSource): WorkoutFormValues {
+  return {
+    name: workout.name,
+    notes: workout.notes,
+    cardio: workout.cardio,
+    sessions: workout.sessions.map((s) => ({
+      name: s.name,
+      exercises: s.exercises.map((x) => ({
+        exerciseId: x.exerciseId,
+        sets: x.sets,
+        reps: x.reps,
+        load: x.load,
+        rest: x.rest,
+        note: x.note,
+        technique: x.technique,
+        groupId: x.groupId,
+        customSubstitutes: ownSubstitutes(x.substitutes).map((sub) => ({
+          exerciseId: sub.exerciseId,
+          note: sub.note,
+        })),
+      })),
+    })),
+  };
+}
 
 function withMedia<T extends ExerciseMediaSet>(item: T, sex: Sex | null | undefined): T {
   const media = mediaForSex(item, sex);

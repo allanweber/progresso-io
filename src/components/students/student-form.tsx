@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { studentKeys } from "@/lib/student-queries";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import { formatPhone } from "@/lib/phone";
 import type { Modality, Sex } from "@/db/schema";
@@ -24,19 +25,12 @@ import {
   MODALITY_VALUES,
   SEX_LABELS,
   SEX_VALUES,
-  studentFormSchema,
+  makeStudentFormSchema,
   type StudentDto,
 } from "@/lib/students";
 
 /** Radix Select forbids an empty item value, so "no answer" needs a stand-in. */
 const NOT_INFORMED = "__none__";
-
-/**
- * The one form used for both creating and editing a student (per the "one form"
- * decision). It POSTs to the students collection or PUTs to the student, both
- * via TanStack Query, and validates with the same zod schema the API uses. On
- * success it invalidates the roster cache and navigates to the profile.
- */
 
 type StudentFormValues = {
   firstName: string;
@@ -51,18 +45,6 @@ type StudentFormValues = {
   birthDate: string;
   modality: Modality;
   usesOpenGym: boolean;
-};
-
-const EMPTY: StudentFormValues = {
-  firstName: "",
-  lastName: "",
-  email: "",
-  phone: "",
-  goal: "",
-  sex: "",
-  birthDate: "",
-  modality: "online",
-  usesOpenGym: false,
 };
 
 function toValues(student: StudentDto): StudentFormValues {
@@ -83,32 +65,32 @@ function toValues(student: StudentDto): StudentFormValues {
 }
 
 export function StudentForm({
-  mode,
   student,
+  hasWhatsapp,
 }: {
-  mode: "create" | "edit";
-  student?: StudentDto;
+  student: StudentDto;
+  hasWhatsapp: boolean;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
     mutationFn: (values: StudentFormValues) =>
-      apiFetch<{ student: StudentDto }>(
-        mode === "create" ? "/api/students" : `/api/students/${student!.id}`,
-        { method: mode === "create" ? "POST" : "PUT", body: JSON.stringify(values) },
-      ),
+      apiFetch<{ student: StudentDto }>(`/api/students/${student.id}`, {
+        method: "PUT",
+        body: JSON.stringify(values),
+      }),
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["students"] });
-      queryClient.invalidateQueries({ queryKey: ["student", data.student.id] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.list });
+      queryClient.invalidateQueries({ queryKey: studentKeys.detail(data.student.id) });
       router.push(`/coach/students/${data.student.id}`);
       router.refresh();
     },
   });
 
   const form = useForm({
-    defaultValues: student ? toValues(student) : EMPTY,
-    validators: { onChange: studentFormSchema },
+    defaultValues: toValues(student),
+    validators: { onChange: makeStudentFormSchema(hasWhatsapp) },
     onSubmit: async ({ value }) => {
       // Errors are surfaced through `mutation` below; swallow the rejection so
       // TanStack Form doesn't treat it as an unhandled submit failure.
@@ -175,7 +157,7 @@ export function StudentForm({
         {(field) => (
           <Field
             id="email"
-            label="E-mail"
+            label={hasWhatsapp ? "E-mail" : "E-mail (opcional)"}
             type="email"
             placeholder="ana@email.com"
             autoComplete="off"
@@ -192,7 +174,7 @@ export function StudentForm({
           {(field) => (
             <Field
               id="phone"
-              label="WhatsApp"
+              label={hasWhatsapp ? "WhatsApp" : "WhatsApp (opcional)"}
               placeholder="+55 11 99999-0000"
               value={field.state.value}
               onBlur={field.handleBlur}
@@ -293,37 +275,31 @@ export function StudentForm({
         )}
       </form.Field>
 
-      {mode === "edit" && (
-        <form.Field name="usesOpenGym">
-          {(field) => (
-            <label className="flex items-start gap-3 text-sm">
-              <input
-                id="usesOpenGym"
-                type="checkbox"
-                className="mt-0.5 size-4 accent-primary"
-                checked={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.checked)}
-              />
-              <span>
-                <span className="font-medium text-foreground">Usa o openGym</span>
-                <span className="block text-xs text-muted-foreground">
-                  A cada treino publicado, o aluno pode baixar o arquivo do openGym no
-                  portal.
-                </span>
+      <form.Field name="usesOpenGym">
+        {(field) => (
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              id="usesOpenGym"
+              type="checkbox"
+              className="mt-0.5 size-4 accent-primary"
+              checked={field.state.value}
+              onBlur={field.handleBlur}
+              onChange={(e) => field.handleChange(e.target.checked)}
+            />
+            <span>
+              <span className="font-medium text-foreground">Usa o openGym</span>
+              <span className="block text-xs text-muted-foreground">
+                A cada treino publicado, o aluno pode baixar o arquivo do openGym no
+                portal.
               </span>
-            </label>
-          )}
-        </form.Field>
-      )}
+            </span>
+          </label>
+        )}
+      </form.Field>
 
       <div className="flex items-center gap-3 pt-1">
         <Button type="submit" disabled={mutation.isPending}>
-          {mutation.isPending
-            ? "Salvando…"
-            : mode === "create"
-              ? "Adicionar aluno"
-              : "Salvar alterações"}
+          {mutation.isPending ? "Salvando…" : "Salvar alterações"}
         </Button>
         <Button
           type="button"

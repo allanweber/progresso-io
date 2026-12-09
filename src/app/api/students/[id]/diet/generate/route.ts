@@ -1,19 +1,12 @@
 import { aiDietGenerateSchema } from "@/lib/ai-programs";
+import { idParams } from "@/server/api";
 import { generateDiet } from "@/server/ai/generate";
-import { handleGenerate } from "@/server/ai/route-handler";
+import { generateResponse } from "@/server/ai/route-handler";
 import { withCoach } from "@/server/guard";
 
-/**
- * "Gerar dieta com IA" — drafts a diet for the student from the platform TACO
- * catalog and saves it as an **unpublished draft** the coach reviews.
- *
- * Mirror of the workout route; both share `handleGenerate` so the gates and the
- * PT-BR copy can't drift apart.
- */
-type Params = { params: Promise<{ id: string }> };
-
-export const POST = withCoach<Params>(
+export const POST = withCoach(
   "student-diet.generate",
-  (request, ctx, { params }) =>
-    handleGenerate(request, ctx, params, aiDietGenerateSchema, generateDiet),
+  { params: idParams, body: aiDietGenerateSchema },
+  async ({ ctx, params, body }) =>
+    generateResponse(params.id, await generateDiet(ctx, params.id, body)),
 );

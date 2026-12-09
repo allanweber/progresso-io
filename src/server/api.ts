@@ -42,12 +42,16 @@ export function fieldConflict(
   return NextResponse.json({ error: message, fieldErrors: fields }, { status: 409 });
 }
 
-/** 422 with per-field messages from a failed zod parse. */
-export function validationError(error: z.ZodError): NextResponse {
+export function fieldInvalid(fields: FieldErrors): NextResponse {
   return NextResponse.json(
-    { error: "Verifique os campos informados.", fieldErrors: fieldErrors(error) },
+    { error: "Verifique os campos informados.", fieldErrors: fields },
     { status: 422 },
   );
+}
+
+/** 422 with per-field messages from a failed zod parse. */
+export function validationError(error: z.ZodError): NextResponse {
+  return fieldInvalid(fieldErrors(error));
 }
 
 /**
@@ -65,7 +69,11 @@ export async function readJson(
   }
 }
 
-const uuidSchema = z.string().uuid();
+export const uuidSchema = z.string().uuid();
+
+export const idParams = z.object({ id: uuidSchema });
+
+export const versionParams = z.object({ id: uuidSchema, versionId: uuidSchema });
 
 /** Whether a route param is a well-formed UUID (guards DB lookups). */
 export function isUuid(value: string): boolean {
@@ -76,13 +84,13 @@ export function isUuid(value: string): boolean {
 // cannot guard them. Bound the shape instead: a plausible id is a non-empty run
 // of URL-safe id characters. This is a cheap shape check, NOT authorization —
 // every caller still gates on the session and scopes by tenant.
-const authIdSchema = z
+export const authIdSchema = z
   .string()
   .min(1)
   .max(64)
   .regex(/^[A-Za-z0-9_-]+$/);
 
-/** Whether a route param is a well-formed Better Auth user id. */
-export function isAuthId(value: string): boolean {
-  return authIdSchema.safeParse(value).success;
+
+export function appOrigin(request: Request): string {
+  return process.env.BETTER_AUTH_URL ?? new URL(request.url).origin;
 }

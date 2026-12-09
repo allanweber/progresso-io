@@ -88,7 +88,7 @@ export type TestDb = Awaited<ReturnType<typeof createTestDb>>;
  * Clears the sign-up trial on a clinic, so its **stored plan** is what governs.
  *
  * Every clinic created through the real sign-up path gets the 14-day trial,
- * which resolves to Solo limits while it runs (see `getPlanLimits`). Tests that
+ * which resolves to Solo limits while it runs (see `getEntitlements`). Tests that
  * assert plan gates and caps are about the plan, not the trial — they call this
  * to put the clinic in the post-trial state. Trial behaviour itself is covered
  * in `tests/trial.integration.test.ts`.

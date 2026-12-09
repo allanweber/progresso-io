@@ -1,3 +1,9 @@
+import {
+  makePrescriptionCreateActionSchema,
+  type PrescriptionDraftDto,
+  type PrescriptionPublishedDto,
+  type PrescriptionStateDto,
+} from "@/lib/prescriptions";
 import { z } from "@/lib/validation";
 import { type WorkoutReps, type WorkoutSessionDto } from "@/lib/workouts";
 import { type WorkoutTechnique } from "@/lib/workout-techniques";
@@ -70,76 +76,15 @@ export const EMPTY_STRUCTURE: WorkoutStructure = { sessions: [] };
 /*  Read DTOs                                                                  */
 /* -------------------------------------------------------------------------- */
 
-/** The draft (unpublished) version currently in flight, if any. */
-export type StudentWorkoutDraftDto = {
-  workoutId: string;
-  workoutName: string;
-  versionId: string;
-  /**
-   * true when this draft is a **new** workout's first version — publishing it
-   * archives the student's previous active workout. false when it's a new
-   * version of the already-active workout.
-   */
-  isNewWorkout: boolean;
+export type WorkoutContent = {
   notes: string | null;
-  /** The program-level cardio prescription (free text), or null. */
   cardio: string | null;
   sessions: WorkoutSessionDto[];
 };
 
-/** The published version the aluno currently sees (latest of the active workout). */
-export type StudentWorkoutPublishedDto = {
-  workoutId: string;
-  workoutName: string;
-  versionId: string;
-  version: number;
-  /** ISO timestamp. */
-  publishedAt: string;
-  notes: string | null;
-  /** The program-level cardio prescription (free text), or null. */
-  cardio: string | null;
-  sessions: WorkoutSessionDto[];
-};
-
-/** One published version in a workout's history. */
-export type StudentWorkoutHistoryVersionDto = {
-  versionId: string;
-  version: number;
-  /** ISO timestamp. */
-  publishedAt: string;
-};
-
-/** A workout (active or archived) with its published versions, for the history. */
-export type StudentWorkoutHistoryDto = {
-  workoutId: string;
-  workoutName: string;
-  status: "active" | "archived";
-  versions: StudentWorkoutHistoryVersionDto[];
-};
-
-/**
- * Everything the Treino tab needs in one read: the aluno-visible current
- * version, the in-flight draft (if any) and the full history. The tab picks its
- * state as: draft → builder; else current → read view; else → empty state.
- */
-export type StudentWorkoutStateDto = {
-  activeWorkoutId: string | null;
-  current: StudentWorkoutPublishedDto | null;
-  draft: StudentWorkoutDraftDto | null;
-  history: StudentWorkoutHistoryDto[];
-};
-
-/** A single version's tree, for the read-only history view. */
-export type StudentWorkoutVersionDto = {
-  workoutId: string;
-  workoutName: string;
-  version: number;
-  publishedAt: string;
-  notes: string | null;
-  /** The program-level cardio prescription (free text), or null. */
-  cardio: string | null;
-  sessions: WorkoutSessionDto[];
-};
+export type StudentWorkoutDraftDto = PrescriptionDraftDto<WorkoutContent>;
+export type StudentWorkoutPublishedDto = PrescriptionPublishedDto<WorkoutContent>;
+export type StudentWorkoutStateDto = PrescriptionStateDto<WorkoutContent>;
 
 /* -------------------------------------------------------------------------- */
 /*  Input schemas (zod — validated at the API before the DAL)                  */
@@ -151,26 +96,5 @@ const nameSchema = z
   .min(1, "Informe o nome do treino.")
   .max(120, "Nome muito longo.");
 
-/**
- * Starting a draft for the student — one of three kinds:
- * - `blank`    — a brand-new empty workout (the coach names it);
- * - `template` — copy one of the coach's template workouts (optional new name);
- * - `edit`     — open a draft of the already-active workout (new version).
- */
-export const studentWorkoutCreateActionSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("blank"), name: nameSchema }),
-  z.object({
-    kind: z.literal("template"),
-    workoutId: z.string().uuid("Treino inválido."),
-    name: nameSchema.optional(),
-  }),
-  z.object({ kind: z.literal("edit") }),
-]);
-export type StudentWorkoutCreateAction = z.infer<
-  typeof studentWorkoutCreateActionSchema
->;
-
-/** Exporting a student's workout version to the clinic's template catalog. */
-export const saveWorkoutAsTemplateSchema = z.object({
-  versionId: z.string().uuid("Versão inválida.").optional(),
-});
+export const studentWorkoutCreateActionSchema =
+  makePrescriptionCreateActionSchema(nameSchema);

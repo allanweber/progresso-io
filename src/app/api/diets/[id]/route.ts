@@ -2,29 +2,15 @@ import { NextResponse } from "next/server";
 
 import { dietFormSchema } from "@/lib/diets";
 import { diets } from "@/server/dal";
-import {
-  apiError,
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { apiError, idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 
-/**
- * A single diet: read its full tree, replace it, archive or unarchive it.
- * Reads see base templates + this clinic's own; every write only ever touches
- * the clinic's own diets (the DAL scopes by `clinicId`, so a base/other-clinic
- * id yields a 404). Coach-only.
- */
-type Params = { params: Promise<{ id: string }> };
-
-export const GET = withCoach<Params>(
+export const GET = withCoach(
   "diets.detail",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Dieta não encontrada.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const diet = await diets.getDiet(ctx, id);
     if (!diet) return notFound("Dieta não encontrada.");
@@ -32,19 +18,13 @@ export const GET = withCoach<Params>(
   },
 );
 
-export const PUT = withCoach<Params>(
+export const PUT = withCoach(
   "diets.update",
-  async (request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Dieta não encontrada.");
+  { params: idParams, body: dietFormSchema },
+  async ({ ctx, params, body }) => {
+    const { id } = params;
 
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = dietFormSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
-
-    const result = await diets.updateDiet(ctx, id, parsed.data);
+    const result = await diets.updateDiet(ctx, id, body);
     if (!result.ok) {
       if (result.reason === "invalid_food") {
         return apiError("Um dos alimentos selecionados é inválido.", 422);
@@ -56,11 +36,11 @@ export const PUT = withCoach<Params>(
   },
 );
 
-export const DELETE = withCoach<Params>(
+export const DELETE = withCoach(
   "diets.archive",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Dieta não encontrada.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const ok = await diets.archiveDiet(ctx, id);
     if (!ok) return notFound("Dieta não encontrada ou não editável.");
@@ -69,11 +49,11 @@ export const DELETE = withCoach<Params>(
   },
 );
 
-export const PATCH = withCoach<Params>(
+export const PATCH = withCoach(
   "diets.unarchive",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Dieta não encontrada.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const ok = await diets.unarchiveDiet(ctx, id);
     if (!ok) return notFound("Dieta não encontrada ou não editável.");

@@ -37,8 +37,11 @@ import {
   formatRest,
   normalizeReps,
   resolveSets,
-  type WorkoutReps,
 } from "@/lib/workouts";
+import type {
+  PrescriptionDefaults,
+  PrescriptionDraft,
+} from "@/lib/workout-draft";
 import {
   WORKOUT_TECHNIQUES,
   techniqueInfo,
@@ -56,52 +59,6 @@ const numberInputClass = `${numberInputBase} px-3.5`;
    rest of the row. Only its padding shrinks — the height stays on the system's
    44px control so the box and its − / + buttons sit on the same line. */
 const compactNumberInputClass = `${numberInputBase} px-2`;
-
-/** A custom substitute the coach adds to a workout exercise (client draft). */
-export type CustomSubDraft = {
-  key: string;
-  exerciseId: string;
-  name: string;
-  code: string | null;
-  thumbnail: string | null;
-  note: string;
-};
-
-/** The editable prescription of one exercise — shared by insert + edit. */
-export type PrescriptionDraft = {
-  sets: number;
-  reps: WorkoutReps;
-  load: string;
-  rest: number;
-  technique: WorkoutTechnique | null;
-  note: string;
-  customSubstitutes: CustomSubDraft[];
-};
-
-/**
- * The ficha's séries/descanso **padrão**. It is a stamping tool, not an
- * inheritance layer: a new exercise is created from it and then owns its own
- * values, so nothing about it reaches the payload, the schema or the aluno.
- * Here it serves one more purpose — telling the coach when an exercise's
- * descanso diverges from the ficha, which is the only reason that field needs
- * to be named while it is collapsed.
- */
-export type PrescriptionDefaults = { sets: number; rest: number };
-
-/** A fresh prescription for a newly-picked exercise, stamped from the ficha padrão. */
-export function newPrescription(
-  defaults?: PrescriptionDefaults | null,
-): PrescriptionDraft {
-  return {
-    sets: defaults?.sets ?? 3,
-    reps: { kind: "range", values: [10, 12] },
-    load: "",
-    rest: defaults?.rest ?? 90,
-    technique: null,
-    note: "",
-    customSubstitutes: [],
-  };
-}
 
 /**
  * Whether this prescription carries anything beyond séries × repetições. Drives

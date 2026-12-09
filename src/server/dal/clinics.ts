@@ -1,14 +1,15 @@
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { type DB, schema } from "@/db";
-import type { Clinic, Plan } from "@/db/schema";
+import type { Clinic, FeedbackFrequency, Plan, Weekday } from "@/db/schema";
 import {
-  canUseBrandedPortal,
   type ClinicPublicBrandingDto,
   type ClinicSettingsDto,
   type ClinicSettingsValues,
 } from "@/lib/clinic-settings";
-import { effectivePlanOf, trialEndsAtFrom } from "@/lib/plans";
+import { hasBrandedPortal, trialEndsAtFrom } from "@/lib/plans";
+import { isUniqueViolation } from "./errors";
+import { getEntitlements } from "./plans";
 import type { TenantContext } from "@/server/tenant";
 
 /* -------------------------------------------------------------------------- */
@@ -23,7 +24,7 @@ import type { TenantContext } from "@/server/tenant";
  * **A clinic is never created on a paid plan from sign-up.** The plan a coach
  * picks in the wizard is stored as `intendedPlan` — intent for the manual
  * fatura — and the clinic starts on `free` with a {@link TRIAL_DAYS}-day trial,
- * which resolves to Solo limits while it runs (see `getPlanLimits`). Granting
+ * which resolves to Solo limits while it runs (see `getEntitlements`). Granting
  * the picked plan outright is what handed out paid plans for free.
  *
  * `plan` stays available for the callers that legitimately set one directly —
@@ -86,6 +87,55 @@ export async function getClinicOwner(
   return row?.ownerUserId ?? null;
 }
 
+export type AutomationClinic = {
+  id: string;
+  ownerUserId: string;
+  frequency: FeedbackFrequency;
+};
+
+export type AutomationClinicFilter = {
+  preferredDay?: Weekday;
+  whatsappReminder?: boolean;
+};
+
+export async function listAutomationClinics(
+  db: DB,
+  filter: AutomationClinicFilter = {},
+): Promise<AutomationClinic[]> {
+  return db
+    .select({
+      id: schema.clinic.id,
+      ownerUserId: schema.clinic.ownerUserId,
+      frequency: schema.clinic.feedbackFrequency,
+    })
+    .from(schema.clinic)
+    .where(
+      and(
+        filter.preferredDay
+          ? eq(schema.clinic.feedbackPreferredDay, filter.preferredDay)
+          : undefined,
+        filter.whatsappReminder !== undefined
+          ? eq(schema.clinic.feedbackWhatsappReminder, filter.whatsappReminder)
+          : undefined,
+      ),
+    );
+}
+
+export async function getOwnerContact(db: DB, clinicId: string) {
+  const [row] = await db
+    .select({
+      clinicName: schema.clinic.name,
+      ownerUserId: schema.clinic.ownerUserId,
+      whatsapp: schema.clinic.whatsapp,
+      ownerName: schema.user.name,
+      ownerEmail: schema.user.email,
+    })
+    .from(schema.clinic)
+    .innerJoin(schema.user, eq(schema.user.id, schema.clinic.ownerUserId))
+    .where(eq(schema.clinic.id, clinicId));
+  return row ?? null;
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Tenant-scoped                                                             */
 /* -------------------------------------------------------------------------- */
@@ -99,15 +149,28 @@ export async function getClinic(ctx: TenantContext): Promise<Clinic | null> {
   return clinic ?? null;
 }
 
-/**
- * The current tenant's clinic settings as the API's DTO (Clínica + feedback
- * preferences + the read-only plan). Null only if the clinic row is missing.
- */
-export async function getClinicSettings(
-  ctx: TenantContext,
-): Promise<ClinicSettingsDto | null> {
-  const clinic = await getClinic(ctx);
-  if (!clinic) return null;
+export async function lockClinic(ctx: TenantContext): Promise<void> {
+  await ctx.db
+    .select({ id: schema.clinic.id })
+    .from(schema.clinic)
+    .where(eq(schema.clinic.id, ctx.clinicId))
+    .for("update");
+}
+
+const BRANDING_FIELDS = [
+  "portalSlug",
+  "headline",
+  "description",
+  "whatsapp",
+  "instagram",
+  "siteUrl",
+  "accentColor",
+] as const;
+
+function toSettingsDto(
+  clinic: Clinic,
+  brandedPortal: boolean,
+): ClinicSettingsDto {
   return {
     name: clinic.name,
     portalSlug: clinic.portalSlug,
@@ -123,65 +186,68 @@ export async function getClinicSettings(
     assessmentPreset: clinic.assessmentPreset,
     feedbackWhatsappReminder: clinic.feedbackWhatsappReminder,
     plan: clinic.plan,
-    brandedPortal: canUseBrandedPortal(effectivePlanOf(clinic, new Date())),
+    brandedPortal,
     onboardingCompletedAt: clinic.onboardingCompletedAt?.toISOString() ?? null,
   };
 }
 
-/**
- * Whether another clinic already claims this portal subdomain. The subdomain is
- * unique across the whole platform (not per-tenant), so this deliberately looks
- * outside `ctx.clinicId` — but only to detect the conflict; it returns nothing
- * else about the other clinic. Excludes the caller's own clinic so re-saving an
- * unchanged subdomain never conflicts with itself.
- */
-export async function isSubdomainTaken(
+export async function getClinicSettings(
   ctx: TenantContext,
-  subdomain: string,
-): Promise<boolean> {
-  const [row] = await ctx.db
-    .select({ id: schema.clinic.id })
-    .from(schema.clinic)
-    .where(
-      and(
-        eq(schema.clinic.portalSlug, subdomain),
-        ne(schema.clinic.id, ctx.clinicId),
-      ),
-    )
-    .limit(1);
-  return Boolean(row);
+): Promise<ClinicSettingsDto | null> {
+  const [clinic, entitlements] = await Promise.all([
+    getClinic(ctx),
+    getEntitlements(ctx),
+  ]);
+  return clinic ? toSettingsDto(clinic, entitlements.brandedPortal) : null;
 }
 
-/**
- * Updates the current tenant's clinic settings (scoped to `ctx.clinicId`, never
- * client input). The plan is intentionally not settable here — it's chosen at
- * sign-up and read-only on the settings screen. Subdomain uniqueness is checked
- * by the route via {@link isSubdomainTaken} before calling this.
- */
+export type UpdateClinicSettingsResult =
+  | { ok: true; settings: ClinicSettingsDto }
+  | { ok: false; reason: "not_found" | "branding_locked" | "slug_taken" };
+
 export async function updateClinicSettings(
   ctx: TenantContext,
   values: ClinicSettingsValues,
-): Promise<Clinic> {
-  const [updated] = await ctx.db
-    .update(schema.clinic)
-    .set({
-      name: values.name,
-      portalSlug: values.portalSlug,
-      headline: values.headline,
-      description: values.description,
-      whatsapp: values.whatsapp,
-      instagram: values.instagram,
-      siteUrl: values.siteUrl,
-      accentColor: values.accentColor,
-      feedbackFrequency: values.feedbackFrequency,
-      feedbackPreferredDay: values.feedbackPreferredDay,
-      assessmentPreset: values.assessmentPreset,
-      feedbackWhatsappReminder: values.feedbackWhatsappReminder,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.clinic.id, ctx.clinicId))
-    .returning();
-  return updated;
+): Promise<UpdateClinicSettingsResult> {
+  const [clinic, { brandedPortal }] = await Promise.all([
+    getClinic(ctx),
+    getEntitlements(ctx),
+  ]);
+  if (!clinic) return { ok: false, reason: "not_found" };
+
+  const changesBranding = BRANDING_FIELDS.some(
+    (field) => values[field] !== null && values[field] !== clinic[field],
+  );
+  if (!brandedPortal && changesBranding) {
+    return { ok: false, reason: "branding_locked" };
+  }
+  try {
+    const [updated] = await ctx.db
+      .update(schema.clinic)
+      .set({
+        name: values.name,
+        portalSlug: values.portalSlug,
+        headline: values.headline,
+        description: values.description,
+        whatsapp: values.whatsapp,
+        instagram: values.instagram,
+        siteUrl: values.siteUrl,
+        accentColor: values.accentColor,
+        feedbackFrequency: values.feedbackFrequency,
+        feedbackPreferredDay: values.feedbackPreferredDay,
+        assessmentPreset: values.assessmentPreset,
+        feedbackWhatsappReminder: values.feedbackWhatsappReminder,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.clinic.id, ctx.clinicId))
+      .returning();
+    return { ok: true, settings: toSettingsDto(updated, brandedPortal) };
+  } catch (error) {
+    if (isUniqueViolation(error, "clinic_portal_slug_uq")) {
+      return { ok: false, reason: "slug_taken" };
+    }
+    throw error;
+  }
 }
 
 /**
@@ -262,8 +328,7 @@ export async function getPublicClinicBySlug(
     .limit(1);
   // No row, or the clinic downgraded off a paid plan (a running trial counts as
   // paid) → the portal is unpublished.
-  if (!c || !c.slug || !canUseBrandedPortal(effectivePlanOf(c, new Date())))
-    return null;
+  if (!c || !c.slug || !hasBrandedPortal(c, new Date())) return null;
   return {
     slug: c.slug,
     name: c.name,
@@ -296,6 +361,6 @@ export async function getPublicLogoKeyBySlug(
     .from(schema.clinic)
     .where(eq(schema.clinic.portalSlug, slug))
     .limit(1);
-  if (!c || !canUseBrandedPortal(effectivePlanOf(c, new Date()))) return null;
+  if (!c || !hasBrandedPortal(c, new Date())) return null;
   return c.logoKey;
 }

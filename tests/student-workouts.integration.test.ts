@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { DB } from "@/db";
 import * as schema from "@/db/schema";
 import type { TenantContext } from "@/server/tenant";
-import { studentPortal, studentWorkouts } from "@/server/dal";
+import { studentPortal, studentWorkouts, workouts } from "@/server/dal";
 import type { WorkoutWriteInput } from "@/server/dal/workouts";
 import type { WorkoutReps } from "@/lib/workouts";
 
@@ -52,6 +52,7 @@ function wk(name: string, withCustomSub = false): WorkoutWriteInput {
   return {
     name,
     notes: null,
+    cardio: null,
     sessions: [
       {
         name: "Ficha A",
@@ -76,8 +77,8 @@ function wk(name: string, withCustomSub = false): WorkoutWriteInput {
 }
 
 async function currentVersionId(ctx: TenantContext, studentId: string) {
-  const state = await studentWorkouts.getStudentWorkoutState(ctx, studentId);
-  const h = state!.history.find((w) => w.workoutId === state!.current!.workoutId)!;
+  const state = await studentWorkouts.lifecycle.getState(ctx, studentId);
+  const h = state!.history.find((w) => w.prescriptionId === state!.current!.prescriptionId)!;
   return h.versions.find((v) => v.version === state!.current!.version)!.versionId;
 }
 
@@ -131,17 +132,17 @@ beforeAll(async () => {
 
 describe("student workout DAL", () => {
   it("drafts, publishes v1, and stores custom substitutes", async () => {
-    const created = await studentWorkouts.createBlankDraft(coachA, studentA, "Hipertrofia");
+    const created = await studentWorkouts.lifecycle.createBlankDraft(coachA, studentA, "Hipertrofia");
     expect(created.ok).toBe(true);
 
-    let state = await studentWorkouts.getStudentWorkoutState(coachA, studentA);
-    expect(state!.draft!.isNewWorkout).toBe(true);
+    let state = await studentWorkouts.lifecycle.getState(coachA, studentA);
+    expect(state!.draft!.isNew).toBe(true);
     expect(state!.current).toBeNull();
 
-    const pub = await studentWorkouts.publishDraft(coachA, studentA, wk("Hipertrofia", true));
+    const pub = await studentWorkouts.lifecycle.publishDraft(coachA, studentA, wk("Hipertrofia", true));
     expect(pub).toMatchObject({ ok: true, version: 1 });
 
-    state = await studentWorkouts.getStudentWorkoutState(coachA, studentA);
+    state = await studentWorkouts.lifecycle.getState(coachA, studentA);
     expect(state!.draft).toBeNull();
     expect(state!.current!.version).toBe(1);
     const ex = state!.current!.sessions[0].exercises[0];
@@ -156,27 +157,28 @@ describe("student workout DAL", () => {
   });
 
   it("rejects publishing an empty draft", async () => {
-    await studentWorkouts.createBlankDraft(coachA, studentA, "Vazio");
-    const pub = await studentWorkouts.publishDraft(coachA, studentA, {
+    await studentWorkouts.lifecycle.createBlankDraft(coachA, studentA, "Vazio");
+    const pub = await studentWorkouts.lifecycle.publishDraft(coachA, studentA, {
       name: "Vazio",
       notes: null,
+      cardio: null,
       sessions: [],
     });
     expect(pub).toEqual({ ok: false, reason: "empty" });
-    await studentWorkouts.discardDraft(coachA, studentA);
+    await studentWorkouts.lifecycle.discardDraft(coachA, studentA);
   });
 
   it("blocks a second concurrent draft", async () => {
-    await studentWorkouts.createBlankDraft(coachA, studentA, "Um");
-    const second = await studentWorkouts.createBlankDraft(coachA, studentA, "Dois");
+    await studentWorkouts.lifecycle.createBlankDraft(coachA, studentA, "Um");
+    const second = await studentWorkouts.lifecycle.createBlankDraft(coachA, studentA, "Dois");
     expect(second).toEqual({ ok: false, reason: "has_draft" });
-    await studentWorkouts.discardDraft(coachA, studentA);
+    await studentWorkouts.lifecycle.discardDraft(coachA, studentA);
   });
 
   it("reflects a live catalog substitution added after publish", async () => {
     const versionId = await currentVersionId(coachA, studentA);
     // No library sub yet for supino → only the custom one.
-    let version = await studentWorkouts.getStudentWorkoutVersion(coachA, studentA, versionId);
+    let version = await studentWorkouts.lifecycle.getVersion(coachA, studentA, versionId);
     expect(version!.sessions[0].exercises[0].substitutes.map((s) => s.name)).toEqual([
       "Triceps corda",
     ]);
@@ -187,37 +189,51 @@ describe("student workout DAL", () => {
       substituteExerciseId: crucifixo,
     });
 
-    version = await studentWorkouts.getStudentWorkoutVersion(coachA, studentA, versionId);
+    version = await studentWorkouts.lifecycle.getVersion(coachA, studentA, versionId);
     const names = version!.sessions[0].exercises[0].substitutes.map((s) => s.name);
     expect(names).toContain("Triceps corda"); // custom
     expect(names).toContain("Crucifixo"); // live library
   });
 
+  it("saves the current workout as a template with its own substitutes only", async () => {
+    const res = await studentWorkouts.lifecycle.saveAsTemplate(coachA, studentA);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const template = await workouts.getWorkout(coachA, res.id);
+    expect(template!.name).toBe("Hipertrofia");
+    const ex = template!.sessions[0].exercises[0];
+    expect(ex).toMatchObject({ exerciseId: supino, sets: 4, load: "40 kg", technique: "dropset" });
+    expect(ex.substitutes.filter((s) => s.source === "custom")).toEqual([
+      expect.objectContaining({ exerciseId: triceps, note: "ombro sensível" }),
+    ]);
+  });
+
   it("edits the active workout into a new version and archives on a new workout", async () => {
     // Edit active → v2.
-    const edit = await studentWorkouts.editActive(coachA, studentA);
+    const edit = await studentWorkouts.lifecycle.editActive(coachA, studentA);
     expect(edit.ok).toBe(true);
-    await studentWorkouts.publishDraft(coachA, studentA, wk("Hipertrofia v2"));
-    let state = await studentWorkouts.getStudentWorkoutState(coachA, studentA);
+    await studentWorkouts.lifecycle.publishDraft(coachA, studentA, wk("Hipertrofia v2"));
+    let state = await studentWorkouts.lifecycle.getState(coachA, studentA);
     expect(state!.current!.version).toBe(2);
 
     // A brand-new workout's first publish archives the previous one.
-    await studentWorkouts.createBlankDraft(coachA, studentA, "Cutting força");
-    await studentWorkouts.publishDraft(coachA, studentA, wk("Cutting força"));
-    state = await studentWorkouts.getStudentWorkoutState(coachA, studentA);
-    expect(state!.current!.workoutName).toBe("Cutting força");
+    await studentWorkouts.lifecycle.createBlankDraft(coachA, studentA, "Cutting força");
+    await studentWorkouts.lifecycle.publishDraft(coachA, studentA, wk("Cutting força"));
+    state = await studentWorkouts.lifecycle.getState(coachA, studentA);
+    expect(state!.current!.name).toBe("Cutting força");
     expect(state!.history.some((h) => h.status === "archived")).toBe(true);
   });
 
   it("deletes history versions one by one, never the aluno-visible one", async () => {
-    const before = await studentWorkouts.getStudentWorkoutState(coachA, studentA);
+    const before = await studentWorkouts.lifecycle.getState(coachA, studentA);
     const currentEntry = before!.history.find(
-      (h) => h.workoutId === before!.activeWorkoutId,
+      (h) => h.prescriptionId === before!.activeId,
     )!;
 
     // The version the aluno is training is refused.
     expect(
-      await studentWorkouts.deleteStudentWorkoutVersion(
+      await studentWorkouts.lifecycle.deleteVersion(
         coachA,
         studentA,
         currentEntry.versions[0].versionId,
@@ -229,7 +245,7 @@ describe("student workout DAL", () => {
 
     // Another clinic can't delete it.
     expect(
-      await studentWorkouts.deleteStudentWorkoutVersion(
+      await studentWorkouts.lifecycle.deleteVersion(
         coachB,
         studentA,
         archived.versions[0].versionId,
@@ -238,31 +254,31 @@ describe("student workout DAL", () => {
 
     // One archived version goes on its own; the workout keeps the rest.
     expect(
-      await studentWorkouts.deleteStudentWorkoutVersion(
+      await studentWorkouts.lifecycle.deleteVersion(
         coachA,
         studentA,
         archived.versions[0].versionId,
       ),
-    ).toEqual({ ok: true, deletedWorkout: false });
-    let state = await studentWorkouts.getStudentWorkoutState(coachA, studentA);
+    ).toEqual({ ok: true, deletedPrescription: false });
+    let state = await studentWorkouts.lifecycle.getState(coachA, studentA);
     expect(
-      state!.history.find((h) => h.workoutId === archived.workoutId)!.versions,
+      state!.history.find((h) => h.prescriptionId === archived.prescriptionId)!.versions,
     ).toHaveLength(1);
 
     // Deleting the last one takes the now-empty workout with it.
     expect(
-      await studentWorkouts.deleteStudentWorkoutVersion(
+      await studentWorkouts.lifecycle.deleteVersion(
         coachA,
         studentA,
         archived.versions[1].versionId,
       ),
-    ).toEqual({ ok: true, deletedWorkout: true });
-    state = await studentWorkouts.getStudentWorkoutState(coachA, studentA);
+    ).toEqual({ ok: true, deletedPrescription: true });
+    state = await studentWorkouts.lifecycle.getState(coachA, studentA);
     expect(
-      state!.history.some((h) => h.workoutId === archived.workoutId),
+      state!.history.some((h) => h.prescriptionId === archived.prescriptionId),
     ).toBe(false);
     // The aluno's current workout is untouched throughout.
-    expect(state!.current!.workoutName).toBe("Cutting força");
+    expect(state!.current!.name).toBe("Cutting força");
     expect(state!.current!.version).toBe(before!.current!.version);
   });
 });
@@ -270,14 +286,14 @@ describe("student workout DAL", () => {
 describe("aluno portal workout boundary", () => {
   it("shows the aluno their own published current, never a draft", async () => {
     // Open a draft — it must stay invisible to the aluno.
-    await studentWorkouts.editActive(coachA, studentA);
+    await studentWorkouts.lifecycle.editActive(coachA, studentA);
 
     const state = await studentPortal.getMyWorkoutState(alunoA);
-    expect(state!.current!.workoutName).toBe("Cutting força");
+    expect(state!.current!.name).toBe("Cutting força");
     // MyWorkoutStateDto has no `draft` field at all.
     expect(state).not.toHaveProperty("draft");
 
-    await studentWorkouts.discardDraft(coachA, studentA);
+    await studentWorkouts.lifecycle.discardDraft(coachA, studentA);
   });
 
   it("never exposes another student's version, nor to an unlinked user", async () => {
@@ -309,36 +325,36 @@ describe("publishing a workout draft that changed nothing", () => {
       })
       .returning({ id: schema.student.id });
     studentC = row.id;
-    await studentWorkouts.createBlankDraft(coachA, studentC, "Hipertrofia");
-    await studentWorkouts.publishDraft(coachA, studentC, wk("Hipertrofia"));
+    await studentWorkouts.lifecycle.createBlankDraft(coachA, studentC, "Hipertrofia");
+    await studentWorkouts.lifecycle.publishDraft(coachA, studentC, wk("Hipertrofia"));
   });
 
   it("closes the draft and leaves the published version standing", async () => {
-    expect((await studentWorkouts.editActive(coachA, studentC)).ok).toBe(true);
-    const res = await studentWorkouts.publishDraft(
+    expect((await studentWorkouts.lifecycle.editActive(coachA, studentC)).ok).toBe(true);
+    const res = await studentWorkouts.lifecycle.publishDraft(
       coachA,
       studentC,
       wk("Hipertrofia"),
     );
     expect(res).toMatchObject({ ok: true, version: 1, unchanged: true });
 
-    const state = await studentWorkouts.getStudentWorkoutState(coachA, studentC);
+    const state = await studentWorkouts.lifecycle.getState(coachA, studentC);
     expect(state!.current!.version).toBe(1);
     // The draft is gone, so the coach can edit again without "has_draft".
     expect(state!.draft).toBeNull();
     // And the histórico has no identical twin.
-    const h = state!.history.find((w) => w.workoutId === state!.current!.workoutId)!;
+    const h = state!.history.find((w) => w.prescriptionId === state!.current!.prescriptionId)!;
     expect(h.versions).toHaveLength(1);
   });
 
   it("publishes when the prescription actually changed", async () => {
-    expect((await studentWorkouts.editActive(coachA, studentC)).ok).toBe(true);
+    expect((await studentWorkouts.lifecycle.editActive(coachA, studentC)).ok).toBe(true);
     const changed = wk("Hipertrofia");
     changed.sessions[0].exercises[0].sets = 5;
-    const res = await studentWorkouts.publishDraft(coachA, studentC, changed);
+    const res = await studentWorkouts.lifecycle.publishDraft(coachA, studentC, changed);
     expect(res).toMatchObject({ ok: true, version: 2, unchanged: false });
 
-    const state = await studentWorkouts.getStudentWorkoutState(coachA, studentC);
+    const state = await studentWorkouts.lifecycle.getState(coachA, studentC);
     expect(state!.current!.version).toBe(2);
   });
 });

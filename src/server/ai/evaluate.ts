@@ -57,8 +57,8 @@ export type EvaluateRefusal =
 
 export type EvaluateResult =
   | { ok: true; evaluation: AiEvaluationDto; used: number; limit: number | null }
-  | { ok: false; refusal: EvaluateRefusal }
-  | { ok: false; failed: true; message: string };
+  | { ok: false; reason: EvaluateRefusal }
+  | { ok: false; reason: "failed"; message: string };
 
 /** The generation kind this service writes. One credit, like any other. */
 const KIND = "evaluation" as const;
@@ -76,16 +76,16 @@ export async function evaluateCheckin(
   /** The coach's free-text steer for this run only. See `evaluationRequestSchema`. */
   instructions: string | null = null,
 ): Promise<EvaluateResult> {
-  if (!isLlmConfigured()) return { ok: false, refusal: "not_configured" };
+  if (!isLlmConfigured()) return { ok: false, reason: "not_configured" };
   const settings = await aiSettings.getAiSettings(ctx.db);
   const provider = getLlmProvider({
     model: settings.visionModel,
     fallbackModels: settings.visionFallbackModels,
   });
-  if (!provider.canGenerate) return { ok: false, refusal: "not_configured" };
+  if (!provider.canGenerate) return { ok: false, reason: "not_configured" };
 
   const context = await checkinEvaluations.getEvaluationContext(ctx, checkinId);
-  if (!context) return { ok: false, refusal: "not_found" };
+  if (!context) return { ok: false, reason: "not_found" };
 
   // Health-adjacent output about a real person: without a filled anamnese there
   // is no goal, no history and no restrictions to judge the check-in against.
@@ -94,23 +94,23 @@ export async function evaluateCheckin(
     context.student.id,
   );
   if (!anamnesis || anamnesis.status !== "completed") {
-    return { ok: false, refusal: "no_anamnesis" };
+    return { ok: false, reason: "no_anamnesis" };
   }
 
   if (!checkinEvaluations.hasEvaluableData(context)) {
-    return { ok: false, refusal: "no_checkin_data" };
+    return { ok: false, reason: "no_checkin_data" };
   }
 
   if (await ai.hasPendingGeneration(ctx, context.student.id, KIND)) {
-    return { ok: false, refusal: "already_running" };
+    return { ok: false, reason: "already_running" };
   }
 
-  const [limit, used] = await Promise.all([
-    plans.getAiGenerationLimit(ctx),
+  const [{ aiGenerations: limit }, used] = await Promise.all([
+    plans.getEntitlements(ctx),
     ai.countGenerationsThisMonth(ctx),
   ]);
   if (limit !== null && used >= limit) {
-    return { ok: false, refusal: "quota_exceeded" };
+    return { ok: false, reason: "quota_exceeded" };
   }
 
   // The caliper answer, if the protocol was actually completed. Computed before
@@ -162,7 +162,7 @@ export async function evaluateCheckin(
         call: result.call,
         durationMs,
       });
-      return { ok: false, failed: true, message: result.message };
+      return { ok: false, reason: "failed", message: result.message };
     }
 
     const settled = settleBodyFat(computed, result.answer);
@@ -197,7 +197,7 @@ export async function evaluateCheckin(
     if (!evaluation) {
       return {
         ok: false,
-        failed: true,
+        reason: "failed",
         message: "Não foi possível salvar a avaliação.",
       };
     }

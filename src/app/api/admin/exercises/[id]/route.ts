@@ -4,22 +4,15 @@ import { db } from "@/db";
 import type { AdminExerciseDetailDto } from "@/lib/admin";
 import { exerciseFormSchema } from "@/lib/exercises";
 import { admin, exercises } from "@/server/dal";
-import {
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withAdmin } from "@/server/guard";
 
-type Params = { params: Promise<{ id: string }> };
-
-export const GET = withAdmin<Params>(
+export const GET = withAdmin(
   "admin.exercises.detail",
-  async (_request, _session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Exercício não encontrado.");
+  { params: idParams },
+  async ({ params }) => {
+    const { id } = params;
 
     const exercise = await admin.getAnyExercise(db, id);
     if (!exercise) return notFound("Exercício não encontrado.");
@@ -32,19 +25,13 @@ export const GET = withAdmin<Params>(
   },
 );
 
-export const PUT = withAdmin<Params>(
+export const PUT = withAdmin(
   "admin.exercises.update",
-  async (request, _session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Exercício não encontrado.");
+  { params: idParams, body: exerciseFormSchema },
+  async ({ params, body }) => {
+    const { id } = params;
 
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = exerciseFormSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
-
-    const exercise = await admin.updateBaseExercise(db, id, parsed.data);
+    const exercise = await admin.updateBaseExercise(db, id, body);
     if (!exercise) {
       return notFound("Exercício não encontrado ou não editável.");
     }
@@ -53,11 +40,11 @@ export const PUT = withAdmin<Params>(
   },
 );
 
-export const DELETE = withAdmin<Params>(
+export const DELETE = withAdmin(
   "admin.exercises.archive",
-  async (_request, _session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Exercício não encontrado.");
+  { params: idParams },
+  async ({ params }) => {
+    const { id } = params;
 
     const exercise = await admin.archiveAnyExercise(db, id);
     if (!exercise) return notFound("Exercício não encontrado.");
@@ -66,11 +53,11 @@ export const DELETE = withAdmin<Params>(
   },
 );
 
-export const PATCH = withAdmin<Params>(
+export const PATCH = withAdmin(
   "admin.exercises.unarchive",
-  async (_request, _session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Exercício não encontrado.");
+  { params: idParams },
+  async ({ params }) => {
+    const { id } = params;
 
     const exercise = await admin.unarchiveAnyExercise(db, id);
     if (!exercise) return notFound("Exercício não encontrado.");

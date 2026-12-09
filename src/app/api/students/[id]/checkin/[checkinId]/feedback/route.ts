@@ -8,54 +8,35 @@ import {
 import { coachCheckins } from "@/server/dal";
 import { notifyCheckinFeedback } from "@/server/whatsapp-automations";
 import type { AssessmentWriteInput } from "@/server/dal/coach-checkins";
-import {
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { z } from "@/lib/validation";
+import { notFound, uuidSchema } from "@/server/api";
 import { withCoach } from "@/server/guard";
 
-/**
- * The coach's feedback on a check-in: sets the response text (clearing the
- * pending state) and optionally attaches/replaces a body assessment. Coach-only;
- * scoped by `clinicId` + `studentId`. The feedback is also sent to the student
- * on WhatsApp (logged in dev).
- */
-type Params = { params: Promise<{ id: string; checkinId: string }> };
-
-export const POST = withCoach<Params>(
+export const POST = withCoach(
   "coach.checkin.feedback",
-  async (request, ctx, { params }) => {
-    const { id, checkinId } = await params;
-    if (!isUuid(id) || !isUuid(checkinId)) {
-      return notFound("Check-in não encontrado.");
-    }
-
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-    const parsed = coachFeedbackSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
+  {
+    params: z.object({ id: uuidSchema, checkinId: uuidSchema }),
+    body: coachFeedbackSchema,
+  },
+  async ({ request, ctx, params, body }) => {
+    const { id, checkinId } = params;
 
     const assessment: AssessmentWriteInput =
-      parsed.data.assessment && assessmentHasValues(parsed.data.assessment)
+      body.assessment && assessmentHasValues(body.assessment)
         ? {
-            circumferences: parsed.data.assessment.circumferences,
-            skinfolds: parsed.data.assessment.skinfolds,
-            bodyFatPct: parsed.data.assessment.bodyFatPct,
-            protocol: parsed.data.assessment.protocol,
+            circumferences: body.assessment.circumferences,
+            skinfolds: body.assessment.skinfolds,
+            bodyFatPct: body.assessment.bodyFatPct,
+            protocol: body.assessment.protocol,
           }
         : null;
 
     const detail = await coachCheckins.submitFeedback(ctx, id, checkinId, {
-      feedback: parsed.data.feedback,
+      feedback: body.feedback,
       assessment,
     });
     if (!detail) return notFound("Check-in não encontrado.");
 
-    // Notify the student on WhatsApp that their check-in was answered — the
-    // `checkin_feedback` template points to the portal (the feedback text lives
-    // there). Best-effort + plan-gated inside the helper.
     const origin = new URL(request.url).origin;
     await notifyCheckinFeedback(ctx, id, `${origin}/student`);
 

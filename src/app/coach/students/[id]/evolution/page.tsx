@@ -30,6 +30,7 @@ import {
   WeightChart,
   type BodyFatPoint,
 } from "@/components/checkins/weight-chart";
+import { studentKeys, useStudent } from "@/lib/student-queries";
 import {
   CIRCUMFERENCE_LABELS,
   CIRCUMFERENCE_SITES,
@@ -50,7 +51,6 @@ import {
   type PhotoSetDto,
 } from "@/lib/student-checkins";
 import type { CheckinPose } from "@/db/schema";
-import type { StudentRosterDto } from "@/lib/students";
 import { cn } from "@/lib/utils";
 
 /* -------------------------------------------------------------------------- */
@@ -151,16 +151,10 @@ export default function StudentEvolutionPage() {
     });
   }
 
-  const student = useQuery({
-    queryKey: ["student", id],
-    queryFn: () =>
-      apiFetch<{ student: StudentRosterDto }>(`/api/students/${id}`).then(
-        (r) => r.student,
-      ),
-  });
+  const student = useStudent(id);
 
   const evo = useQuery({
-    queryKey: ["coach-evolution", id],
+    queryKey: studentKeys.evolution(id),
     queryFn: () => apiFetch<EvolutionDto>(`/api/students/${id}/evolution`),
     retry: false,
   });

@@ -57,6 +57,7 @@ import {
   uploadCheckinForm,
   usePhotoSlots,
 } from "@/components/checkins/photo-upload";
+import { studentKeys, useStudent } from "@/lib/student-queries";
 import {
   bodyFatSourceLabel,
   defaultNoteBody,
@@ -87,7 +88,6 @@ import {
   type CheckinDto,
   type CheckinListDto,
 } from "@/lib/student-checkins";
-import type { StudentRosterDto } from "@/lib/students";
 
 /* -------------------------------------------------------------------------- */
 /*  Entry classification (derives the design's online/coach/presencial tags)   */
@@ -140,16 +140,10 @@ export default function StudentFeedbackPage() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
 
-  const student = useQuery({
-    queryKey: ["student", id],
-    queryFn: () =>
-      apiFetch<{ student: StudentRosterDto }>(`/api/students/${id}`).then(
-        (r) => r.student,
-      ),
-  });
+  const student = useStudent(id);
 
   const state = useQuery({
-    queryKey: ["coach-checkins", id],
+    queryKey: studentKeys.checkins(id),
     queryFn: () => apiFetch<CheckinListDto>(`/api/students/${id}/checkin`),
     retry: false,
   });
@@ -334,7 +328,7 @@ function ReviewDialog({
 }) {
   const [editing, setEditing] = useState(false);
   const detail = useQuery({
-    queryKey: ["coach-checkin", studentId, checkinId],
+    queryKey: studentKeys.checkin(studentId, checkinId),
     queryFn: () =>
       apiFetch<CheckinDetailDto>(
         `/api/students/${studentId}/checkin/${checkinId}`,
@@ -519,7 +513,7 @@ function EvaluationSection({
   const [instructions, setInstructions] = useState("");
 
   const evaluation = useQuery({
-    queryKey: ["coach-checkin-evaluation", studentId, detail.id],
+    queryKey: studentKeys.evaluation(studentId, detail.id),
     queryFn: () =>
       apiFetch<{ evaluation: AiEvaluationDto | null }>(
         `/api/students/${studentId}/checkin/${detail.id}/evaluation`,
@@ -530,7 +524,7 @@ function EvaluationSection({
     queryFn: () => apiFetch<PlanUsageDto>("/api/coach/plan-usage"),
   });
   const anamnesis = useQuery({
-    queryKey: ["student-anamnesis", studentId],
+    queryKey: studentKeys.anamnesis(studentId),
     queryFn: () =>
       apiFetch<{ anamnesis: StudentAnamnesisDto | null }>(
         `/api/students/${studentId}/anamnesis`,
@@ -590,7 +584,7 @@ function EvaluationSection({
       ),
     onSuccess: (result) => {
       queryClient.setQueryData(
-        ["coach-checkin-evaluation", studentId, detail.id],
+        studentKeys.evaluation(studentId, detail.id),
         result.evaluation,
       );
       // The credit is spent whether or not the coach keeps the answer.
@@ -615,15 +609,15 @@ function EvaluationSection({
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["coach-checkin-evaluation", studentId, detail.id],
+        queryKey: studentKeys.evaluation(studentId, detail.id),
       });
       // The accepted percentage lands on the assessment and on the chart, and
       // the note appears on the Notas tab — all three are now stale.
       queryClient.invalidateQueries({
-        queryKey: ["coach-checkin", studentId, detail.id],
+        queryKey: studentKeys.checkin(studentId, detail.id),
       });
-      queryClient.invalidateQueries({ queryKey: ["coach-evolution", studentId] });
-      queryClient.invalidateQueries({ queryKey: ["student-notes", studentId] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.evolution(studentId) });
+      queryClient.invalidateQueries({ queryKey: studentKeys.notes(studentId) });
       close();
     },
     onError: (e) =>
@@ -637,7 +631,7 @@ function EvaluationSection({
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["coach-checkin-evaluation", studentId, detail.id],
+        queryKey: studentKeys.evaluation(studentId, detail.id),
       });
       close();
     },
@@ -977,10 +971,10 @@ function EditCheckinForm({
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["coach-checkin", studentId, detail.id],
+        queryKey: studentKeys.checkin(studentId, detail.id),
       });
-      queryClient.invalidateQueries({ queryKey: ["coach-checkins", studentId] });
-      queryClient.invalidateQueries({ queryKey: ["coach-evolution", studentId] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.checkins(studentId) });
+      queryClient.invalidateQueries({ queryKey: studentKeys.evolution(studentId) });
       queryClient.invalidateQueries({ queryKey: ["coach-dashboard"] });
       onDone();
     },
@@ -1217,11 +1211,11 @@ function CheckinPhotos({
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["coach-checkin", studentId, detail.id],
+        queryKey: studentKeys.checkin(studentId, detail.id),
       });
       // Evolução lines the before/after photos up by pose — it is the view the
       // mix-up actually broke.
-      queryClient.invalidateQueries({ queryKey: ["coach-evolution", studentId] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.evolution(studentId) });
     },
   });
 
@@ -1279,10 +1273,10 @@ function DeleteCheckin({
       ),
     onSuccess: () => {
       queryClient.removeQueries({
-        queryKey: ["coach-checkin", studentId, detail.id],
+        queryKey: studentKeys.checkin(studentId, detail.id),
       });
-      queryClient.invalidateQueries({ queryKey: ["coach-checkins", studentId] });
-      queryClient.invalidateQueries({ queryKey: ["coach-evolution", studentId] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.checkins(studentId) });
+      queryClient.invalidateQueries({ queryKey: studentKeys.evolution(studentId) });
       queryClient.invalidateQueries({ queryKey: ["coach-dashboard"] });
       onDeleted();
     },
@@ -1377,10 +1371,10 @@ function ReviewForm({
         },
       ),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["coach-checkins", studentId] });
-      queryClient.invalidateQueries({ queryKey: ["coach-evolution", studentId] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.checkins(studentId) });
+      queryClient.invalidateQueries({ queryKey: studentKeys.evolution(studentId) });
       queryClient.invalidateQueries({
-        queryKey: ["coach-checkin", studentId, detail.id],
+        queryKey: studentKeys.checkin(studentId, detail.id),
       });
       onClose();
     },
@@ -1496,8 +1490,8 @@ function ManualCheckinDialog({
         setProgress,
       ),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["coach-checkins", studentId] });
-      queryClient.invalidateQueries({ queryKey: ["coach-evolution", studentId] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.checkins(studentId) });
+      queryClient.invalidateQueries({ queryKey: studentKeys.evolution(studentId) });
       queryClient.invalidateQueries({ queryKey: ["coach-dashboard"] });
     },
   });

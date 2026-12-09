@@ -1,83 +1,121 @@
 import type { Session } from "@/lib/auth";
-import { forbidden, unauthorized } from "@/server/api";
+import type { z } from "@/lib/validation";
+import {
+  forbidden,
+  notFound,
+  readJson,
+  unauthorized,
+  validationError,
+} from "@/server/api";
 import { getAdminSession } from "@/server/admin";
 import { type RouteHandler, withRoute } from "@/server/observability";
 import { getTenantContext, type TenantContext } from "@/server/tenant";
 
-/**
- * Role-aware route wrappers.
- *
- * WHY THESE EXIST: every tenant-scoped handler used to open with the same three
- * lines — derive the tenant, 401 if absent, 403 if the role is wrong. Repeated
- * across 100+ handlers, that guarantee lived entirely in author discipline: a
- * route that forgot the role line still compiled, still linted, and quietly
- * served another role's data. Here the role is part of how a handler is
- * REGISTERED, so it cannot be forgotten — a handler that runs has already been
- * authorized, and its `tenant` argument proves it.
- *
- * This does not change what is enforced, only where. The tenant still comes from
- * the session via `getTenantContext()` and never from client input (AGENTS.md),
- * and every handler still validates its own input with zod.
- *
- * Public/token-authenticated routes (webhooks, invite acceptance, the healthcheck)
- * keep using `withRoute` directly — they have no session to gate on.
- */
+type NoInput = Record<never, never>;
 
-/** A handler that only runs once the caller is authenticated AND authorized. */
-type GuardedHandler<Ctx> = (
-  request: Request,
-  tenant: TenantContext,
-  routeCtx: Ctx,
+export type InputSchemas = {
+  params?: z.ZodType;
+  query?: z.ZodType;
+  body?: z.ZodType;
+};
+
+type Parsed<S extends InputSchemas, K extends keyof InputSchemas> =
+  S[K] extends z.ZodType ? z.output<S[K]> : undefined;
+
+export type RouteInput<S extends InputSchemas> = {
+  request: Request;
+  params: Parsed<S, "params">;
+  query: Parsed<S, "query">;
+  body: Parsed<S, "body">;
+};
+
+type InputHandler<S extends InputSchemas, Who> = (
+  input: RouteInput<S> & Who,
 ) => Promise<Response> | Response;
 
-/** A handler for platform admins, who work outside any clinic (no tenant). */
-type AdminHandler<Ctx> = (
-  request: Request,
-  session: Session,
-  routeCtx: Ctx,
-) => Promise<Response> | Response;
+type ParseResult<S extends InputSchemas> =
+  | { ok: true; input: RouteInput<S> }
+  | { ok: false; response: Response };
 
-/**
- * Builds a wrapper that admits exactly one clinic role. Not exported: callers
- * use the named wrappers below so a role is always spelled out at the call site
- * rather than passed as a string that could be mistyped.
- */
-function withRole(role: TenantContext["role"]) {
-  return function guard<Ctx = unknown>(
+async function parseInput<S extends InputSchemas>(
+  schemas: S,
+  request: Request,
+  routeCtx: unknown,
+): Promise<ParseResult<S>> {
+  let params: unknown;
+  if (schemas.params) {
+    const raw = await (routeCtx as { params?: Promise<unknown> } | undefined)?.params;
+    const parsed = schemas.params.safeParse(raw ?? {});
+    if (!parsed.success) return { ok: false, response: notFound() };
+    params = parsed.data;
+  }
+
+  let query: unknown;
+  if (schemas.query) {
+    const raw = Object.fromEntries(
+      [...new URL(request.url).searchParams].filter(([, value]) => value !== ""),
+    );
+    const parsed = schemas.query.safeParse(raw);
+    if (!parsed.success) return { ok: false, response: validationError(parsed.error) };
+    query = parsed.data;
+  }
+
+  let body: unknown;
+  if (schemas.body) {
+    const json = await readJson(request);
+    if (!json.ok) return { ok: false, response: json.response };
+    const parsed = schemas.body.safeParse(json.data);
+    if (!parsed.success) return { ok: false, response: validationError(parsed.error) };
+    body = parsed.data;
+  }
+
+  return { ok: true, input: { request, params, query, body } as RouteInput<S> };
+}
+
+type Resolve<Who extends object> = () => Promise<Who | Response>;
+
+function guarded<Who extends object>(resolve: Resolve<Who>) {
+  function guard(
     name: string,
-    handler: GuardedHandler<Ctx>,
-  ): RouteHandler<Ctx> {
-    return withRoute<Ctx>(name, async (request, routeCtx) => {
-      const tenant = await getTenantContext();
-      if (!tenant) return unauthorized();
-      if (tenant.role !== role) return forbidden();
-      return handler(request, tenant, routeCtx);
+    handler: InputHandler<NoInput, Who>,
+  ): RouteHandler<unknown>;
+  function guard<S extends InputSchemas>(
+    name: string,
+    schemas: S,
+    handler: InputHandler<S, Who>,
+  ): RouteHandler<unknown>;
+  function guard(
+    name: string,
+    ...args:
+      | [InputHandler<InputSchemas, Who>]
+      | [InputSchemas, InputHandler<InputSchemas, Who>]
+  ): RouteHandler<unknown> {
+    const [schemas, handler] = args.length === 1 ? [{}, args[0]] : args;
+    return withRoute(name, async (request, routeCtx) => {
+      const who = await resolve();
+      if (who instanceof Response) return who;
+      const parsed = await parseInput(schemas, request, routeCtx);
+      if (!parsed.ok) return parsed.response;
+      return handler({ ...parsed.input, ...who });
     });
+  }
+  return guard;
+}
+
+function tenantWithRole(role: TenantContext["role"]): Resolve<{ ctx: TenantContext }> {
+  return async () => {
+    const tenant = await getTenantContext();
+    if (!tenant) return unauthorized();
+    if (tenant.role !== role) return forbidden();
+    return { ctx: tenant };
   };
 }
 
-/** Coach-only endpoint. The handler receives the clinic-scoped tenant context. */
-export const withCoach = withRole("coach");
+export const withCoach = guarded(tenantWithRole("coach"));
 
-/** Aluno-only endpoint (the student portal). Same contract as {@link withCoach}. */
-export const withStudent = withRole("aluno");
+export const withStudent = guarded(tenantWithRole("aluno"));
 
-/**
- * Platform-admin-only endpoint. Admins belong to no clinic, so the handler gets
- * the session rather than a TenantContext — cross-tenant DAL calls in
- * `@/server/dal/admin` take a raw `db` handle instead.
- *
- * Answers 403 (not 401) for an absent session, preserving the behaviour of the
- * handlers this replaced: the admin surface does not disclose whether a caller
- * is signed out or merely not an admin.
- */
-export function withAdmin<Ctx = unknown>(
-  name: string,
-  handler: AdminHandler<Ctx>,
-): RouteHandler<Ctx> {
-  return withRoute<Ctx>(name, async (request, routeCtx) => {
-    const session = await getAdminSession();
-    if (!session) return forbidden();
-    return handler(request, session, routeCtx);
-  });
-}
+export const withAdmin = guarded<{ session: Session }>(async () => {
+  const session = await getAdminSession();
+  return session ? { session } : forbidden();
+});

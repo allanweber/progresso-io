@@ -38,7 +38,7 @@ export const POST = withRoute("whatsapp.dev.simulate", async (request) => {
   const ctx = await getTenantContext();
   if (!ctx) return unauthorized();
   if (ctx.role !== "coach") return forbidden();
-  if (!(await plans.canUseWhatsapp(ctx))) return forbidden();
+  if (!(await plans.getEntitlements(ctx)).whatsapp) return forbidden();
 
   const body = await readJson(request);
   if (!body.ok) return body.response;

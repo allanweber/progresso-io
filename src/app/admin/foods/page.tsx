@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { BookOpen, Plus, Search } from "lucide-react";
 
@@ -26,15 +26,22 @@ import {
 } from "@/components/ui/table";
 import { SubstituteBadge } from "@/components/foods/substitute-badge";
 import { apiFetch } from "@/lib/api-client";
-import type {
-  AdminFoodListItemDto,
-  AdminFoodListResponse,
-  AdminFoodOrigin,
-  ClinicOption,
+import { pageQuery, useCatalogFilters } from "@/lib/catalog-filters";
+import {
+  adminFoodListQuerySchema,
+  type AdminFoodListItemDto,
+  type AdminFoodListResponse,
+  type AdminFoodOrigin,
+  type ClinicOption,
 } from "@/lib/admin";
 import { FOOD_TYPE_LABELS, type FoodGroupOption, type FoodType } from "@/lib/foods";
 
 const PAGE_SIZE = 25;
+const FILTERS = adminFoodListQuerySchema.omit({
+  search: true,
+  page: true,
+  pageSize: true,
+});
 
 /** Compact per-100 g number: "131", "2,38", or "—". */
 function fmt(v: number | null): string {
@@ -49,84 +56,14 @@ function originVariant(origin: AdminFoodOrigin): "base" | "clinic" {
 
 export default function AdminFoodsPage() {
   const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  // Seed filter state from the URL so returning from a detail page (back button
-  // or the detail's own "voltar") restores the exact list the coach left.
-  const [searchInput, setSearchInput] = useState(
-    () => searchParams.get("search") ?? "",
-  );
-  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
-  const [origin, setOrigin] = useState<AdminFoodOrigin | "">(
-    () => (searchParams.get("origin") as AdminFoodOrigin | null) ?? "",
-  );
-  const [clinic, setClinic] = useState(() => searchParams.get("clinic") ?? "");
-  const [group, setGroup] = useState(() => searchParams.get("group") ?? "");
-  const [type, setType] = useState<FoodType | "">(
-    () => (searchParams.get("type") as FoodType | null) ?? "",
-  );
-  const [includeArchived, setIncludeArchived] = useState(
-    () => searchParams.get("archived") === "true",
-  );
-  // The page lives in the URL, and paginating is a real navigation (push), so
-  // browser back/forward walk the pages. The filters are mirrored with replace
-  // instead — they must never build up history. Page 1 is the default, so it
-  // stays out of the URL.
-  const page = Number(searchParams.get("page")) || 1;
-
-  function goToPage(next: number) {
-    const p = new URLSearchParams(searchParams.toString());
-    if (next > 1) p.set("page", String(next));
-    else p.delete("page");
-    const qs = p.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }
-
-  // Debounce the search so we don't refetch on every keystroke.
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput.trim()), 300);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  // Mirror the active filters into the URL (replace, no history spam) so the
-  // list is restorable on back-navigation and shareable as a link.
-  // On mount the URL already carries these filters (the state was seeded from
-  // it), so skip that pass: writing here would strip the ?page= the coach
-  // arrived on. A later write is a real filter change, and it drops the page —
-  // new filters start at the first page.
-  const firstMirror = useRef(true);
-  useEffect(() => {
-    if (firstMirror.current) {
-      firstMirror.current = false;
-      return;
-    }
-    const p = new URLSearchParams();
-    if (search) p.set("search", search);
-    if (origin) p.set("origin", origin);
-    if (clinic) p.set("clinic", clinic);
-    if (group) p.set("group", group);
-    if (type) p.set("type", type);
-    if (includeArchived) p.set("archived", "true");
-    const qs = p.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [search, origin, clinic, group, type, includeArchived, pathname, router]);
-
-  const query = useMemo(() => {
-    const p = new URLSearchParams();
-    if (search) p.set("search", search);
-    if (origin) p.set("origin", origin);
-    if (clinic) p.set("clinic", clinic);
-    if (group) p.set("group", group);
-    if (type) p.set("type", type);
-    if (includeArchived) p.set("archived", "true");
-    p.set("page", String(page));
-    p.set("pageSize", String(PAGE_SIZE));
-    return p.toString();
-  }, [search, origin, clinic, group, type, includeArchived, page]);
+  const { searchInput, setSearchInput, filters, setFilters, query, page, goToPage } =
+    useCatalogFilters(FILTERS);
+  const { origin, clinic, group, type, archived: includeArchived } = filters;
+  const listQuery = pageQuery(query, page, PAGE_SIZE);
 
   const { data, isLoading, isError, error, isFetching } = useQuery({
-    queryKey: ["admin-foods", query],
-    queryFn: () => apiFetch<AdminFoodListResponse>(`/api/admin/foods?${query}`),
+    queryKey: ["admin-foods", listQuery],
+    queryFn: () => apiFetch<AdminFoodListResponse>(`/api/admin/foods?${listQuery}`),
     placeholderData: keepPreviousData,
   });
 
@@ -196,7 +133,7 @@ export default function AdminFoodsPage() {
         <Select
           value={origin || "all"}
           onValueChange={(v) =>
-            setOrigin(v === "all" ? "" : (v as AdminFoodOrigin))
+            setFilters({ origin: v === "all" ? undefined : (v as AdminFoodOrigin) })
           }
         >
           <SelectTrigger className="w-full">
@@ -210,7 +147,7 @@ export default function AdminFoodsPage() {
         </Select>
         <Select
           value={clinic || "all"}
-          onValueChange={(v) => setClinic(v === "all" ? "" : v)}
+          onValueChange={(v) => setFilters({ clinic: v === "all" ? undefined : v })}
         >
           <SelectTrigger className="w-full">
             <SelectValue />
@@ -226,7 +163,7 @@ export default function AdminFoodsPage() {
         </Select>
         <Select
           value={group || "all"}
-          onValueChange={(v) => setGroup(v === "all" ? "" : v)}
+          onValueChange={(v) => setFilters({ group: v === "all" ? undefined : v })}
         >
           <SelectTrigger className="w-full">
             <SelectValue />
@@ -242,7 +179,7 @@ export default function AdminFoodsPage() {
         </Select>
         <Select
           value={type || "all"}
-          onValueChange={(v) => setType(v === "all" ? "" : (v as FoodType))}
+          onValueChange={(v) => setFilters({ type: v === "all" ? undefined : (v as FoodType) })}
         >
           <SelectTrigger className="w-full">
             <SelectValue />
@@ -255,7 +192,7 @@ export default function AdminFoodsPage() {
         </Select>
         <Select
           value={includeArchived ? "all" : "active"}
-          onValueChange={(v) => setIncludeArchived(v === "all")}
+          onValueChange={(v) => setFilters({ archived: v === "all" })}
         >
           <SelectTrigger className="w-full">
             <SelectValue />

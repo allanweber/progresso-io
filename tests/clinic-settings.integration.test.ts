@@ -76,7 +76,7 @@ describe("clinic settings", () => {
     });
   });
 
-  it("scopes updates to the caller's clinic and detects subdomain conflicts", async () => {
+  it("scopes updates to the caller's clinic", async () => {
     const ctxA = await coachContext("settings-b@example.com", "Coach B");
     const ctxB = await coachContext("settings-c@example.com", "Coach C");
 
@@ -100,12 +100,6 @@ describe("clinic settings", () => {
     expect(cSettings!.name).not.toBe("Clínica B");
     expect(cSettings!.portalSlug).toBeNull();
 
-    // The subdomain is taken from another clinic's point of view…
-    expect(await clinics.isSubdomainTaken(ctxB, "clinica-b")).toBe(true);
-    // …but never conflicts with the clinic that owns it (re-saving is fine)…
-    expect(await clinics.isSubdomainTaken(ctxA, "clinica-b")).toBe(false);
-    // …and a free slug is available to anyone.
-    expect(await clinics.isSubdomainTaken(ctxB, "clinica-c")).toBe(false);
   });
 });
 
@@ -178,6 +172,75 @@ describe("public branded portal", () => {
       .set({ plan: "free", trialEndsAt: null })
       .where(eq(schema.clinic.id, ctx.clinicId));
     expect(await clinics.getPublicClinicBySlug(h, "brand-b")).toBeNull();
+  });
+
+  it("lets a downgraded clinic save its other settings and keeps its branding", async () => {
+    const ctx = await coachContext("brand-d@example.com", "Brand D");
+    const saved = await clinics.updateClinicSettings(ctx, {
+      name: "Brand D",
+      portalSlug: "brand-d",
+      ...branding,
+    });
+    expect(saved.ok).toBe(true);
+    await clearTrial(ctx);
+
+    const result = await clinics.updateClinicSettings(ctx, {
+      name: "Brand D",
+      portalSlug: "brand-d",
+      ...branding,
+      feedbackFrequency: "mensal",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      settings: {
+        feedbackFrequency: "mensal",
+        portalSlug: "brand-d",
+        accentColor: "#123456",
+        brandedPortal: false,
+      },
+    });
+    expect(await clinics.getPublicClinicBySlug(h, "brand-d")).toBeNull();
+  });
+
+  it("refuses a branding change from a clinic without the branded portal", async () => {
+    const ctx = await coachContext("brand-e@example.com", "Brand E");
+    await clearTrial(ctx);
+
+    const result = await clinics.updateClinicSettings(ctx, {
+      name: "Brand E",
+      portalSlug: null,
+      ...branding,
+      accentColor: "#654321",
+    });
+
+    expect(result).toEqual({ ok: false, reason: "branding_locked" });
+    expect((await clinics.getClinicSettings(ctx))!.accentColor).toBeNull();
+  });
+
+  it("refuses a portal address that another clinic owns", async () => {
+    const owner = await coachContext("brand-f@example.com", "Brand F");
+    const other = await coachContext("brand-g@example.com", "Brand G");
+    await clinics.updateClinicSettings(owner, {
+      name: "Brand F",
+      portalSlug: "brand-f",
+      ...branding,
+    });
+
+    const result = await clinics.updateClinicSettings(other, {
+      name: "Brand G",
+      portalSlug: "brand-f",
+      ...branding,
+    });
+
+    expect(result).toEqual({ ok: false, reason: "slug_taken" });
+
+    const resaved = await clinics.updateClinicSettings(owner, {
+      name: "Brand F",
+      portalSlug: "brand-f",
+      ...branding,
+    });
+    expect(resaved.ok).toBe(true);
   });
 
   /**

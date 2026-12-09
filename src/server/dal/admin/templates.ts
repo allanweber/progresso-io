@@ -11,7 +11,9 @@ import {
 } from "drizzle-orm";
 
 import { type DB, schema } from "@/db";
+import type { AdminTemplateListQuery } from "@/lib/admin";
 import { STARTER_ANAMNESES } from "@/server/anamneses/starter-templates";
+import { pageWindow } from "@/server/dal/scope";
 
 /**
  * Diets & workouts (data maintenance — cross-clinic)
@@ -44,13 +46,7 @@ export type AdminTemplateRow = {
   studentUsageCount: number;
 };
 
-export type AdminTemplateListParams = {
-  clinicId?: string;
-  origin?: AdminTemplateOrigin;
-  search?: string;
-  page?: number;
-  pageSize?: number;
-};
+export type AdminTemplateListParams = AdminTemplateListQuery;
 
 export type AdminTemplateListResult = {
   items: AdminTemplateRow[];
@@ -68,11 +64,10 @@ export async function listDietsAcrossClinics(
   db: DB,
   params: AdminTemplateListParams = {},
 ): Promise<AdminTemplateListResult> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(100, Math.max(1, Math.trunc(params.pageSize ?? 25)));
+  const { page, pageSize, offset } = pageWindow(params, 25);
 
   const conds: SQL[] = [];
-  if (params.clinicId) conds.push(eq(schema.diet.clinicId, params.clinicId));
+  if (params.clinic) conds.push(eq(schema.diet.clinicId, params.clinic));
   if (params.origin === "system") conds.push(isNotNull(schema.diet.sourceKey));
   if (params.origin === "clinic") conds.push(isNull(schema.diet.sourceKey));
   const term = params.search?.trim();
@@ -101,7 +96,7 @@ export async function listDietsAcrossClinics(
     .where(where)
     .orderBy(asc(schema.clinic.name), asc(schema.diet.name))
     .limit(pageSize)
-    .offset((page - 1) * pageSize);
+    .offset(offset);
 
   const [{ total }] = await db
     .select({ total: count() })
@@ -122,11 +117,10 @@ export async function listWorkoutsAcrossClinics(
   db: DB,
   params: AdminTemplateListParams = {},
 ): Promise<AdminTemplateListResult> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(100, Math.max(1, Math.trunc(params.pageSize ?? 25)));
+  const { page, pageSize, offset } = pageWindow(params, 25);
 
   const conds: SQL[] = [];
-  if (params.clinicId) conds.push(eq(schema.workout.clinicId, params.clinicId));
+  if (params.clinic) conds.push(eq(schema.workout.clinicId, params.clinic));
   if (params.origin === "system") conds.push(isNotNull(schema.workout.sourceKey));
   if (params.origin === "clinic") conds.push(isNull(schema.workout.sourceKey));
   const term = params.search?.trim();
@@ -155,7 +149,7 @@ export async function listWorkoutsAcrossClinics(
     .where(where)
     .orderBy(asc(schema.clinic.name), asc(schema.workout.name))
     .limit(pageSize)
-    .offset((page - 1) * pageSize);
+    .offset(offset);
 
   const [{ total }] = await db
     .select({ total: count() })

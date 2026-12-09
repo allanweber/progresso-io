@@ -167,11 +167,11 @@ async function seedAlunoDiet(
   // Publish "Adaptação" first (becomes active), then "Cutting" as a new diet —
   // its first publish archives "Adaptação" and becomes the active one.
   if (hasItems(adaptacao)) {
-    await studentDiets.createBlankDraft(ctx, studentId, adaptacao.name);
-    await studentDiets.publishDraft(ctx, studentId, adaptacao);
+    await studentDiets.lifecycle.createBlankDraft(ctx, studentId, adaptacao.name);
+    await studentDiets.lifecycle.publishDraft(ctx, studentId, adaptacao);
   }
-  await studentDiets.createBlankDraft(ctx, studentId, cutting.name);
-  await studentDiets.publishDraft(ctx, studentId, cutting);
+  await studentDiets.lifecycle.createBlankDraft(ctx, studentId, cutting.name);
+  await studentDiets.lifecycle.publishDraft(ctx, studentId, cutting);
   console.info("✓ published aluno diets (Adaptação archived + Cutting active)");
 }
 
@@ -299,6 +299,7 @@ async function seedAlunoWorkout(
   const hipertrofia: WorkoutWriteInput = {
     name: "Hipertrofia · 4x semana",
     notes: "Aquecer 5 min antes de cada ficha.",
+    cardio: null,
     sessions: [
       {
         name: "Ficha A · Peito e Tríceps",
@@ -351,6 +352,7 @@ async function seedAlunoWorkout(
   const adaptacao: WorkoutWriteInput = {
     name: "Adaptação inicial",
     notes: null,
+    cardio: null,
     sessions: [
       {
         name: "Treino A",
@@ -367,12 +369,12 @@ async function seedAlunoWorkout(
     w.sessions.some((s) => s.exercises.length > 0);
 
   if (hasItems(adaptacao)) {
-    await studentWorkouts.createBlankDraft(ctx, studentId, adaptacao.name);
-    await studentWorkouts.publishDraft(ctx, studentId, adaptacao);
+    await studentWorkouts.lifecycle.createBlankDraft(ctx, studentId, adaptacao.name);
+    await studentWorkouts.lifecycle.publishDraft(ctx, studentId, adaptacao);
   }
   if (hasItems(hipertrofia)) {
-    await studentWorkouts.createBlankDraft(ctx, studentId, hipertrofia.name);
-    await studentWorkouts.publishDraft(ctx, studentId, hipertrofia);
+    await studentWorkouts.lifecycle.createBlankDraft(ctx, studentId, hipertrofia.name);
+    await studentWorkouts.lifecycle.publishDraft(ctx, studentId, hipertrofia);
   }
   console.info(
     "✓ published aluno workouts (Adaptação archived + Hipertrofia active)",

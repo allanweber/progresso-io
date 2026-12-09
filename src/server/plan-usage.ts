@@ -28,7 +28,7 @@ export async function getPlanUsage(
   const [clinic, limits, studentCount, coachCount, openRow, aiUsed] =
     await Promise.all([
       clinics.getClinic(ctx),
-      plans.getPlanLimits(ctx),
+      plans.getEntitlements(ctx),
       students.countStudents(ctx),
       coaches.countActiveCoaches(ctx),
       billing.findOpenInvoice(ctx),

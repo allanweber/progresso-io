@@ -1,10 +1,16 @@
-import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { DB } from "@/db";
 import { schema } from "@/db";
-import type { WorkoutOrigin, WorkoutReps, WorkoutSessionDto } from "@/lib/workouts";
-import type { WorkoutTechnique } from "@/lib/workout-techniques";
+import {
+  detailToInput,
+  type WorkoutFormValues,
+  type WorkoutListQuery,
+  type WorkoutOrigin,
+  type WorkoutSessionDto,
+} from "@/lib/workouts";
 import type { OpenGymExportResponse } from "@/lib/opengym-plan";
+import { pageWindow, tokenMatches, unaccented, visibleTo } from "@/server/dal/scope";
 import type { TenantContext } from "@/server/tenant";
 import {
   buildExerciseDto,
@@ -34,7 +40,6 @@ import {
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
 
 const DEFAULT_PAGE_SIZE = 25;
-const MAX_PAGE_SIZE = 100;
 
 /* -------------------------------------------------------------------------- */
 /*  Read types                                                                 */
@@ -50,12 +55,7 @@ export type WorkoutListItem = {
   updatedAt: Date;
 };
 
-export type WorkoutListParams = {
-  search?: string;
-  includeArchived?: boolean;
-  page?: number;
-  pageSize?: number;
-};
+export type WorkoutListParams = Partial<WorkoutListQuery>;
 
 export type WorkoutListResult = {
   items: WorkoutListItem[];
@@ -80,38 +80,10 @@ export type WorkoutDetail = {
 /*  Write types                                                                */
 /* -------------------------------------------------------------------------- */
 
-export type WorkoutCustomSubstituteInput = {
-  exerciseId: string;
-  note: string | null;
-};
-
-export type WorkoutExerciseInput = {
-  exerciseId: string;
-  sets: number;
-  reps: WorkoutReps;
-  load: string | null;
-  rest: number;
-  note: string | null;
-  technique: WorkoutTechnique | null;
-  groupId: string | null;
-  customSubstitutes: WorkoutCustomSubstituteInput[];
-};
-
-export type WorkoutSessionInput = {
-  name: string;
-  exercises: WorkoutExerciseInput[];
-};
-
-export type WorkoutWriteInput = {
-  name: string;
-  notes: string | null;
-  /**
-   * The program-level cardio prescription (free text). Optional so the seeds,
-   * starter templates and AI generator can omit it; stored as NULL when absent.
-   */
-  cardio?: string | null;
-  sessions: WorkoutSessionInput[];
-};
+export type WorkoutWriteInput = WorkoutFormValues;
+export type WorkoutSessionInput = WorkoutWriteInput["sessions"][number];
+export type WorkoutExerciseInput = WorkoutSessionInput["exercises"][number];
+export type WorkoutCustomSubstituteInput = WorkoutExerciseInput["customSubstitutes"][number];
 
 export type WorkoutWriteResult =
   | { ok: true; id: string }
@@ -120,14 +92,6 @@ export type WorkoutWriteResult =
 /* -------------------------------------------------------------------------- */
 /*  Scope + guards                                                             */
 /* -------------------------------------------------------------------------- */
-
-/** The tenant scope shared by every workout read: base templates + this clinic's. */
-function visibleWorkout(ctx: TenantContext) {
-  return or(
-    isNull(schema.workout.clinicId),
-    eq(schema.workout.clinicId, ctx.clinicId),
-  );
-}
 
 /** Every distinct exercise id a write payload references (items + custom subs). */
 function referencedInputExerciseIds(input: WorkoutWriteInput): string[] {
@@ -158,10 +122,7 @@ async function allExercisesVisible(
     .where(
       and(
         inArray(schema.exercise.id, ids),
-        or(
-          isNull(schema.exercise.clinicId),
-          eq(schema.exercise.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.exercise.clinicId),
       ),
     );
   return rows.length === ids.length;
@@ -172,16 +133,9 @@ async function allExercisesVisible(
 /* -------------------------------------------------------------------------- */
 
 function listWhere(ctx: TenantContext, params: WorkoutListParams) {
-  const conds = [visibleWorkout(ctx)];
-  if (!params.includeArchived) conds.push(eq(schema.workout.archived, false));
-  const term = params.search?.trim();
-  if (term) {
-    for (const token of term.split(/\s+/)) {
-      conds.push(
-        sql`unaccent(lower(${schema.workout.name})) like '%' || unaccent(lower(${token})) || '%'`,
-      );
-    }
-  }
+  const conds = [visibleTo(ctx, schema.workout.clinicId)];
+  if (!params.archived) conds.push(eq(schema.workout.archived, false));
+  conds.push(...tokenMatches(unaccented(schema.workout.name), params.search));
   return and(...conds);
 }
 
@@ -194,11 +148,7 @@ export async function listWorkouts(
   ctx: TenantContext,
   params: WorkoutListParams = {},
 ): Promise<WorkoutListResult> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(
-    MAX_PAGE_SIZE,
-    Math.max(1, Math.trunc(params.pageSize ?? DEFAULT_PAGE_SIZE)),
-  );
+  const { page, pageSize, offset } = pageWindow(params, DEFAULT_PAGE_SIZE);
   const where = listWhere(ctx, params);
 
   const rows = await ctx.db
@@ -221,7 +171,7 @@ export async function listWorkouts(
     .where(where)
     .orderBy(desc(schema.workout.updatedAt), asc(schema.workout.id))
     .limit(pageSize)
-    .offset((page - 1) * pageSize);
+    .offset(offset);
 
   const [{ total }] = await ctx.db
     .select({ total: count() })
@@ -248,7 +198,7 @@ export async function getWorkout(
   const [row] = await ctx.db
     .select()
     .from(schema.workout)
-    .where(and(eq(schema.workout.id, id), visibleWorkout(ctx)));
+    .where(and(eq(schema.workout.id, id), visibleTo(ctx, schema.workout.clinicId)));
   if (!row) return null;
 
   const sessions = await ctx.db
@@ -425,38 +375,6 @@ function copyName(name: string): string {
   return `${base}${COPY_SUFFIX}`;
 }
 
-/** Turns a hydrated workout tree into a write input (for copy / save-as-template). */
-export function detailToWriteInput(
-  name: string,
-  notes: string | null,
-  cardio: string | null,
-  sessions: WorkoutSessionDto[],
-): WorkoutWriteInput {
-  return {
-    name,
-    notes,
-    cardio,
-    sessions: sessions.map((s) => ({
-      name: s.name,
-      exercises: s.exercises.map((x) => ({
-        exerciseId: x.exerciseId,
-        sets: x.sets,
-        reps: x.reps,
-        load: x.load,
-        rest: x.rest,
-        note: x.note,
-        technique: x.technique,
-        groupId: x.groupId,
-        // Only the custom substitutes are the workout's own; library ones are
-        // live and must not be copied into it.
-        customSubstitutes: x.substitutes
-          .filter((sub) => sub.source === "custom")
-          .map((sub) => ({ exerciseId: sub.exerciseId, note: sub.note })),
-      })),
-    })),
-  };
-}
-
 /**
  * Creates an exact copy of a workout the clinic can see — a base template or one
  * of its own — as a new **clinic-owned** workout named "<name> (cópia)". The
@@ -471,12 +389,7 @@ export async function copyWorkout(
   if (!source) return { ok: false, reason: "not_found" };
   return createWorkout(
     ctx,
-    detailToWriteInput(
-      copyName(source.name),
-      source.notes,
-      source.cardio,
-      source.sessions,
-    ),
+    detailToInput({ ...source, name: copyName(source.name) }),
   );
 }
 

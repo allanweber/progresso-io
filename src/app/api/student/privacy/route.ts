@@ -5,7 +5,7 @@ import { studentPrivacy } from "@/server/dal";
 import { notFound } from "@/server/api";
 import { withStudent } from "@/server/guard";
 
-export const GET = withStudent("student.privacy", async (_request, ctx) => {
+export const GET = withStudent("student.privacy", async ({ ctx }) => {
   const privacy = await studentPrivacy.getMyPrivacy(ctx);
   if (!privacy) return notFound("Aluno não encontrado.");
   return NextResponse.json(privacy satisfies StudentPrivacyDto);

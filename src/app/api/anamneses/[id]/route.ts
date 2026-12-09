@@ -2,26 +2,15 @@ import { NextResponse } from "next/server";
 
 import { anamnesisFormSchema } from "@/lib/anamneses";
 import { anamneses } from "@/server/dal";
-import {
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 
-/**
- * A single anamnese: read it, replace it, or delete it. Every operation is
- * scoped to this clinic's own anamneses by the DAL. Coach-only.
- */
-type Params = { params: Promise<{ id: string }> };
-
-export const GET = withCoach<Params>(
+export const GET = withCoach(
   "anamneses.detail",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Anamnese não encontrada.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const anamnesis = await anamneses.getAnamnesis(ctx, id);
     if (!anamnesis) return notFound("Anamnese não encontrada.");
@@ -29,30 +18,24 @@ export const GET = withCoach<Params>(
   },
 );
 
-export const PUT = withCoach<Params>(
+export const PUT = withCoach(
   "anamneses.update",
-  async (request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Anamnese não encontrada.");
+  { params: idParams, body: anamnesisFormSchema },
+  async ({ ctx, params, body }) => {
+    const { id } = params;
 
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = anamnesisFormSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
-
-    const result = await anamneses.updateAnamnesis(ctx, id, parsed.data);
+    const result = await anamneses.updateAnamnesis(ctx, id, body);
     if (!result.ok) return notFound("Anamnese não encontrada.");
     logger.info("anamnesis.updated", { anamnesisId: id });
     return NextResponse.json({ anamnesis: { id } });
   },
 );
 
-export const DELETE = withCoach<Params>(
+export const DELETE = withCoach(
   "anamneses.delete",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Anamnese não encontrada.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const ok = await anamneses.deleteAnamnesis(ctx, id);
     if (!ok) return notFound("Anamnese não encontrada.");

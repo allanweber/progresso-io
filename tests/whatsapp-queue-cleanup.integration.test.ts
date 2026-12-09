@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import * as schema from "@/db/schema";
 import type { DB } from "@/db";
 import { todayYmd } from "@/lib/calendar";
+import type { TemplateVars } from "@/lib/whatsapp-inbox";
 import {
   coachCheckins,
   studentAnamneses,
@@ -16,6 +17,13 @@ import { notifyDietPublished } from "@/server/whatsapp-automations";
 import type { TenantContext } from "@/server/tenant";
 
 import { createTestDb, type TestDb } from "./pglite";
+
+async function send(ctx: TenantContext, studentId: string, key: string, vars?: TemplateVars) {
+  const result = await whatsapp.sendToStudent(ctx, studentId, { key, vars });
+  if (!result.ok) throw new Error(result.reason);
+  return result;
+}
+
 
 const PHOTOS = [
   { pose: "frente", storageKey: "f" },
@@ -90,11 +98,11 @@ async function template(ctx: TenantContext) {
 }
 
 async function queue(ctx: TenantContext, studentId: string, key: string) {
-  const sent = await whatsapp.sendTemplateToStudent(ctx, studentId, key, {
+  const sent = await send(ctx, studentId, key, {
     link: "https://x.io/l",
     periodo: "semanal",
   });
-  return sent!.messageId;
+  return sent.messageId;
 }
 
 async function statusOf(id: string) {
@@ -144,7 +152,10 @@ describe("offline students", () => {
 
     await notifyDietPublished(ctx, id);
 
-    expect(await whatsapp.sendTemplateToStudent(ctx, id, "checkin_reminder")).toBeNull();
+    expect(await whatsapp.sendToStudent(ctx, id, { key: "checkin_reminder" })).toEqual({
+      ok: false,
+      reason: "offline",
+    });
     expect(await whatsapp.listQueued(ctx)).toHaveLength(0);
   });
 

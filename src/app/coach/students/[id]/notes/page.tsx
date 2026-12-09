@@ -10,6 +10,7 @@ import { StudentTabs } from "@/components/students/student-tabs";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { studentKeys, useStudent } from "@/lib/student-queries";
 import {
   bodyFatSourceLabel,
   EVALUATION_VERDICT_LABELS,
@@ -17,7 +18,6 @@ import {
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { formatCheckinDate, formatCheckinWeight } from "@/lib/student-checkins";
 import { NOTE_SOURCE_LABELS, type StudentNoteDto } from "@/lib/student-notes";
-import type { StudentRosterDto } from "@/lib/students";
 
 /**
  * Notas do aluno — the coach's own record: what they noticed, what they decided,
@@ -39,16 +39,10 @@ export default function StudentNotesPage() {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const student = useQuery({
-    queryKey: ["student", id],
-    queryFn: () =>
-      apiFetch<{ student: StudentRosterDto }>(`/api/students/${id}`).then(
-        (r) => r.student,
-      ),
-  });
+  const student = useStudent(id);
 
   const notes = useQuery({
-    queryKey: ["student-notes", id],
+    queryKey: studentKeys.notes(id),
     queryFn: () =>
       apiFetch<{ notes: StudentNoteDto[] }>(`/api/students/${id}/notes`).then(
         (r) => r.notes,
@@ -63,7 +57,7 @@ export default function StudentNotesPage() {
       }),
     onSuccess: () => {
       setDraft("");
-      queryClient.invalidateQueries({ queryKey: ["student-notes", id] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.notes(id) });
     },
     onError: (e) =>
       setError(e instanceof ApiError ? e.message : "Não foi possível salvar."),
@@ -164,7 +158,7 @@ function NoteCard({
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["student-notes", studentId] });
+    queryClient.invalidateQueries({ queryKey: studentKeys.notes(studentId) });
 
   const save = useMutation({
     mutationFn: () =>

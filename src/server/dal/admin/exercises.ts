@@ -2,7 +2,7 @@ import { and, count, eq, isNotNull, isNull, type SQL } from "drizzle-orm";
 
 import { type DB, schema } from "@/db";
 import type { Exercise } from "@/db/schema";
-import type { AdminExerciseListResponse } from "@/lib/admin";
+import type { AdminExerciseListQuery, AdminExerciseListResponse } from "@/lib/admin";
 import type {
   ExerciseFormValues,
   ExerciseOrigin,
@@ -17,23 +17,17 @@ import {
   exerciseValues,
   originOf,
   substituteColumns,
-  type ExerciseFilters,
 } from "@/server/dal/exercise-query";
+import { pageWindow } from "@/server/dal/scope";
 
-export type AdminExerciseListParams = ExerciseFilters & {
-  origin?: ExerciseOrigin;
-  clinicId?: string;
-  includeArchived?: boolean;
-  page?: number;
-  pageSize?: number;
-};
+export type AdminExerciseListParams = Partial<AdminExerciseListQuery>;
 
 function adminScope(params: AdminExerciseListParams): SQL[] {
   const conds: SQL[] = [];
-  if (!params.includeArchived) conds.push(eq(schema.exercise.archived, false));
+  if (!params.archived) conds.push(eq(schema.exercise.archived, false));
   if (params.origin === "base") conds.push(isNull(schema.exercise.clinicId));
   if (params.origin === "clinic") conds.push(isNotNull(schema.exercise.clinicId));
-  if (params.clinicId) conds.push(eq(schema.exercise.clinicId, params.clinicId));
+  if (params.clinic) conds.push(eq(schema.exercise.clinicId, params.clinic));
   return conds;
 }
 
@@ -41,8 +35,7 @@ export async function listAllExercises(
   db: DB,
   params: AdminExerciseListParams = {},
 ): Promise<AdminExerciseListResponse> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(100, Math.max(1, Math.trunc(params.pageSize ?? 40)));
+  const { page, pageSize, offset } = pageWindow(params, 40);
   const scope = adminScope(params);
   const where = and(...scope, ...exerciseFilterConditions(params));
 
@@ -58,7 +51,7 @@ export async function listAllExercises(
       .where(where)
       .orderBy(...exerciseOrderBy(params.search))
       .limit(pageSize)
-      .offset((page - 1) * pageSize),
+      .offset(offset),
     db.select({ total: count() }).from(schema.exercise).where(where),
     exerciseFacets(db, scope, params),
     exerciseOriginCounts(db, scope),

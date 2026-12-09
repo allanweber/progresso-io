@@ -27,7 +27,7 @@ import type { TenantContext } from "@/server/tenant";
  *     here).
  *
  * Every query filters by `ctx.clinicId`; the caller derives that from the
- * session, never from client input. The plan gate (`canUseCalendar`) is enforced
+ * session, never from client input. The plan gate (`getEntitlements().calendar`) is enforced
  * one layer up, in the route handler.
  */
 

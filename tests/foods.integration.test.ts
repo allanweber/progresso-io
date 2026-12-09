@@ -170,7 +170,7 @@ describe("foods DAL", () => {
 
   it("filters by group and paginates", async () => {
     const cereais = await foods.listFoods(ctxA, {
-      groupSlug: "cereais-e-derivados",
+      group: "cereais-e-derivados",
       pageSize: 100,
     });
     // Arroz (base) + Whey (own) — not clinic B's barra.
@@ -339,20 +339,20 @@ describe("favorites (phase 2)", () => {
     expect(all.items.find((f) => f.id === acaiId)!.isFavorite).toBe(true);
 
     // The favorites-only filter returns exactly the favorited food.
-    const fav = await foods.listFoods(ctxA, { favoritesOnly: true, pageSize: 100 });
+    const fav = await foods.listFoods(ctxA, { favorite: true, pageSize: 100 });
     expect(fav.items.map((f) => f.id)).toEqual([acaiId]);
 
     // Clinic B does not share clinic A's favorite.
     expect((await foods.getFood(ctxB, acaiId))!.isFavorite).toBe(false);
     expect(
-      (await foods.listFoods(ctxB, { favoritesOnly: true, pageSize: 100 })).items
+      (await foods.listFoods(ctxB, { favorite: true, pageSize: 100 })).items
         .length,
     ).toBe(0);
 
     // Unfavorite drops it from the filter.
     expect(await foods.setFavorite(ctxA, acaiId, false)).toBe(true);
     expect(
-      (await foods.listFoods(ctxA, { favoritesOnly: true, pageSize: 100 })).items
+      (await foods.listFoods(ctxA, { favorite: true, pageSize: 100 })).items
         .length,
     ).toBe(0);
   });

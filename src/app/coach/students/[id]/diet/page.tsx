@@ -26,15 +26,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { studentKeys, useStudent } from "@/lib/student-queries";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import { formatKcal, type DietListResponse } from "@/lib/diets";
 import {
   treeToDietDetail,
   treeToMealDtos,
   type StudentDietStateDto,
-  type StudentDietVersionDto,
+  type StudentDietPublishedDto,
 } from "@/lib/student-diets";
-import type { StudentRosterDto } from "@/lib/students";
 
 /** A published-at ISO string as a pt-BR date. */
 function fmtDate(iso: string): string {
@@ -49,22 +49,16 @@ export default function StudentDietPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
 
-  const student = useQuery({
-    queryKey: ["student", id],
-    queryFn: () =>
-      apiFetch<{ student: StudentRosterDto }>(`/api/students/${id}`).then(
-        (r) => r.student,
-      ),
-  });
+  const student = useStudent(id);
 
   const state = useQuery({
-    queryKey: ["student-diet", id],
+    queryKey: studentKeys.diet(id),
     queryFn: () => apiFetch<StudentDietStateDto>(`/api/students/${id}/diet`),
     retry: false,
   });
 
   const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["student-diet", id] });
+    queryClient.invalidateQueries({ queryKey: studentKeys.diet(id) });
 
   /**
    * A generation just wrote a draft — open it.
@@ -118,7 +112,7 @@ export default function StudentDietPage() {
     mutationFn: (dietId: string) =>
       apiFetch(`/api/students/${id}/diet`, {
         method: "POST",
-        body: JSON.stringify({ kind: "template", dietId }),
+        body: JSON.stringify({ kind: "template", templateId: dietId }),
       }),
     onSuccess: async () => {
       setDialog(null);
@@ -151,7 +145,7 @@ export default function StudentDietPage() {
 
   const saveAsTemplate = useMutation({
     mutationFn: () =>
-      apiFetch<{ diet: { id: string } }>(
+      apiFetch<{ templateId: string }>(
         `/api/students/${id}/diet/template`,
         { method: "POST", body: JSON.stringify({}) },
       ),
@@ -173,7 +167,7 @@ export default function StudentDietPage() {
       }),
     onSuccess: async (_data, versionId) => {
       queryClient.removeQueries({
-        queryKey: ["student-diet-version", id, versionId],
+        queryKey: studentKeys.dietVersion(id, versionId),
       });
       // The open read-only view may be the version that just went.
       setViewVersionId((open) => (open === versionId ? null : open));
@@ -254,8 +248,8 @@ export default function StudentDietPage() {
           <DietBuilder
             mode="edit"
             diet={treeToDietDetail(
-              draft.dietId,
-              draft.dietName,
+              draft.prescriptionId,
+              draft.name,
               draft.notes,
               draft.tree,
             )}
@@ -264,7 +258,7 @@ export default function StudentDietPage() {
               onPublish: publishDraft,
               onDiscard: discardDraft,
               onCancel: () => setEditing(false),
-              publishLabel: draft.isNewDiet ? "Publicar (v1)" : "Publicar versão",
+              publishLabel: draft.isNew ? "Publicar (v1)" : "Publicar versão",
             }}
           />
         </div>
@@ -292,7 +286,7 @@ export default function StudentDietPage() {
         /* --- A first-ever diet still in draft (nothing published yet) ----- */
         <div className="mt-6 rounded-2xl border border-transparent bg-warn-bg p-6 text-center shadow-rest">
           <p className="font-heading text-base font-semibold text-foreground">
-            {draft.dietName}
+            {draft.name}
           </p>
           <p className="mt-1 text-body-dense text-warn-fg">
             Rascunho não publicado — o aluno ainda não vê esta dieta. Publique
@@ -527,9 +521,9 @@ function CurrentView({
   const meals = treeToMealDtos(current.tree);
   // Past diets (archived) and older versions of the current diet.
   const olderOfCurrent = (
-    history.find((h) => h.dietId === current.dietId)?.versions ?? []
+    history.find((h) => h.prescriptionId === current.prescriptionId)?.versions ?? []
   ).filter((v) => v.version !== current.version);
-  const pastDiets = history.filter((h) => h.dietId !== current.dietId);
+  const pastDiets = history.filter((h) => h.prescriptionId !== current.prescriptionId);
 
   return (
     <div className="mt-6 space-y-4">
@@ -575,7 +569,7 @@ function CurrentView({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-heading text-lg font-bold text-foreground">
-            {current.dietName}
+            {current.name}
           </h2>
           <p className="text-body-dense text-muted-foreground">
             Versão {current.version} · publicada em {fmtDate(current.publishedAt)}
@@ -606,9 +600,9 @@ function CurrentView({
             {/* A generated draft is a *different* dieta with its own name, not
                 another version of this one — naming it is the only thing on
                 this screen that shows the generation produced anything. */}
-            {draft.dietName === current.dietName
+            {draft.name === current.name
               ? "Há um rascunho não publicado desta dieta."
-              : `Há um rascunho não publicado: ${draft.dietName}.`}{" "}
+              : `Há um rascunho não publicado: ${draft.name}.`}{" "}
             O aluno continua vendo a versão {current.version} até você publicar.
           </p>
           <Button
@@ -644,13 +638,13 @@ function CurrentView({
           {olderOfCurrent.length > 0 && (
             <div className="mt-3">
               <p className="text-body-dense font-medium text-foreground">
-                {current.dietName} — versões anteriores
+                {current.name} — versões anteriores
               </p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {olderOfCurrent.map((v) => (
                   <VersionChip
                     key={v.versionId}
-                    dietName={current.dietName}
+                    dietName={current.name}
                     version={v}
                     onView={onViewVersion}
                     onDelete={onDeleteVersion}
@@ -660,9 +654,9 @@ function CurrentView({
             </div>
           )}
           {pastDiets.map((h) => (
-            <div key={h.dietId} className="mt-3">
+            <div key={h.prescriptionId} className="mt-3">
               <p className="text-body-dense font-medium text-foreground">
-                {h.dietName}{" "}
+                {h.name}{" "}
                 <span className="text-xs font-normal text-muted-foreground">
                   (arquivada)
                 </span>
@@ -671,7 +665,7 @@ function CurrentView({
                 {h.versions.map((v) => (
                   <VersionChip
                     key={v.versionId}
-                    dietName={h.dietName}
+                    dietName={h.name}
                     version={v}
                     onView={onViewVersion}
                     onDelete={onDeleteVersion}
@@ -811,9 +805,9 @@ function VersionView({
   versionId: string;
 }) {
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["student-diet-version", studentId, versionId],
+    queryKey: studentKeys.dietVersion(studentId, versionId),
     queryFn: () =>
-      apiFetch<StudentDietVersionDto>(
+      apiFetch<StudentDietPublishedDto>(
         `/api/students/${studentId}/diet/versions/${versionId}`,
       ),
     retry: false,
@@ -833,7 +827,7 @@ function VersionView({
     <div className="space-y-4">
       <DialogHeader>
         <DialogTitle>
-          {data.dietName} · v{data.version}
+          {data.name} · v{data.version}
         </DialogTitle>
       </DialogHeader>
       <p className="text-body-dense text-muted-foreground">

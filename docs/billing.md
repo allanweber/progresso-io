@@ -48,7 +48,7 @@ The trial is **not a plan value**, deliberately:
 
 - `clinic.plan` is never rewritten, so **`clinic_plan_change` keeps auditing only
   real plan changes** and the stored plan always reflects what is actually paid for.
-- Expiry is a **date comparison inside `getPlanLimits`** — correct even if no job
+- Expiry is a **date comparison inside `getEntitlements`** — correct even if no job
   ever runs. A cron is only ever needed for a "faltam N dias" nudge, never for
   correctness.
 - Expiry is **non-destructive**. The cap drops back to 5, but the student cap is

@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 
-import { accentThemeVars, canUseBrandedPortal } from "@/lib/clinic-settings";
-import { effectivePlanOf } from "@/lib/plans";
+import { accentThemeVars } from "@/lib/clinic-settings";
 import { requireRole } from "@/lib/session";
-import { clinics } from "@/server/dal";
+import { clinics, plans } from "@/server/dal";
 import { requireClinic } from "@/server/tenant";
 
 export const metadata: Metadata = {
@@ -35,12 +34,12 @@ export default async function StudentLayout({
 }) {
   await requireRole(["aluno"]);
   const ctx = await requireClinic();
-  const clinic = await clinics.getClinic(ctx);
+  const [clinic, { brandedPortal }] = await Promise.all([
+    clinics.getClinic(ctx),
+    plans.getEntitlements(ctx),
+  ]);
 
-  const accent =
-    clinic && canUseBrandedPortal(effectivePlanOf(clinic, new Date()))
-      ? clinic.accentColor
-      : null;
+  const accent = clinic && brandedPortal ? clinic.accentColor : null;
   const vars = accentThemeVars(accent);
 
   // No accent (or no entitlement) → no wrapper at all, so the portal renders

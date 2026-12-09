@@ -6,7 +6,8 @@ import * as schema from "@/db/schema";
 import type { OpenGymExportResponse } from "@/lib/opengym-plan";
 import type { TenantContext } from "@/server/tenant";
 import { studentWorkouts, workouts } from "@/server/dal";
-import { detailToWriteInput, type WorkoutExerciseInput } from "@/server/dal/workouts";
+import { detailToInput } from "@/lib/workouts";
+import type { WorkoutExerciseInput } from "@/server/dal/workouts";
 
 import { exerciseRow, type ExerciseSeed } from "./exercise-fixture";
 import { createTestDb, type TestDb } from "./pglite";
@@ -174,16 +175,16 @@ beforeAll(async () => {
     })
     .returning({ id: schema.student.id });
   studentId = student.id;
-  const draft = await studentWorkouts.createFromTemplate(ctxA, studentId, workoutId);
+  const draft = await studentWorkouts.lifecycle.createFromTemplate(ctxA, studentId, workoutId);
   if (!draft.ok) throw new Error("student draft not created");
   const template = await workouts.getWorkout(ctxA, workoutId);
-  const published = await studentWorkouts.publishDraft(
+  const published = await studentWorkouts.lifecycle.publishDraft(
     ctxA,
     studentId,
-    detailToWriteInput(template!.name, template!.notes, template!.cardio, template!.sessions),
+    detailToInput(template!),
   );
   if (!published.ok) throw new Error("student workout not published");
-  const state = await studentWorkouts.getStudentWorkoutState(ctxA, studentId);
+  const state = await studentWorkouts.lifecycle.getState(ctxA, studentId);
   studentVersionId = state!.current!.versionId;
 });
 

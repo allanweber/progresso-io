@@ -8,7 +8,7 @@ import type { Weekday } from "@/db/schema";
 import { createAuth } from "@/lib/auth";
 import { WEEKDAY_INDEX, weekdayOf } from "@/lib/calendar";
 import { normalizePhone } from "@/lib/phone";
-import { isWindowOpen } from "@/lib/whatsapp-inbox";
+import { isWindowOpen, type TemplateVars } from "@/lib/whatsapp-inbox";
 import { plans, students as studentsDal, whatsapp } from "@/server/dal";
 import {
   WhatsAppInboundError,
@@ -18,6 +18,13 @@ import { runCheckinReminders } from "@/server/whatsapp-automations";
 import type { TenantContext } from "@/server/tenant";
 
 import { clearTrial, createTestDb, type TestDb } from "./pglite";
+
+async function send(ctx: TenantContext, studentId: string, key: string, vars?: TemplateVars) {
+  const result = await whatsapp.sendToStudent(ctx, studentId, { key, vars });
+  if (!result.ok) throw new Error(result.reason);
+  return result;
+}
+
 
 /** The schema `Weekday` name for a `YYYY-MM-DD` (mirrors the automation). */
 function weekdayNameOf(ymd: string): Weekday {
@@ -106,9 +113,9 @@ describe("whatsapp plan gate", () => {
       .update(schema.clinic)
       .set({ whatsappOverride: false })
       .where(eq(schema.clinic.id, off.clinicId));
-    expect(await plans.canUseWhatsapp(free)).toBe(true);
-    expect(await plans.canUseWhatsapp(solo)).toBe(true);
-    expect(await plans.canUseWhatsapp(off)).toBe(false);
+    expect((await plans.getEntitlements(free)).whatsapp).toBe(true);
+    expect((await plans.getEntitlements(solo)).whatsapp).toBe(true);
+    expect((await plans.getEntitlements(off)).whatsapp).toBe(false);
   });
 });
 
@@ -412,7 +419,7 @@ describe("template resolution (base + clinic)", () => {
   });
 });
 
-describe("sendTemplateToStudent", () => {
+describe("sendToStudent", () => {
   it("renders {nome}/{link}, records an outbound template, and reuses the thread", async () => {
     const ctx = await ownerContext("wa-send-tpl@example.com", "clinica");
     const studentId = await addStudent(ctx, "11966660001", "Carla");
@@ -422,15 +429,14 @@ describe("sendTemplateToStudent", () => {
       "{nome}, veja seu retorno: {link}",
     );
 
-    const sent = await whatsapp.sendTemplateToStudent(
+    const sent = await send(
       ctx,
       studentId,
       "checkin_feedback",
       { link: "https://app/x" },
     );
-    expect(sent).not.toBeNull();
 
-    const thread = await whatsapp.getThread(ctx, sent!.conversationId);
+    const thread = await whatsapp.getThread(ctx, sent.conversationId);
     expect(thread!.messages).toHaveLength(1);
     expect(thread!.messages[0].direction).toBe("outbound");
     expect(thread!.messages[0].type).toBe("template");
@@ -441,16 +447,16 @@ describe("sendTemplateToStudent", () => {
     expect(thread!.conversation.unreadCount).toBe(0);
 
     // A second send reuses the same conversation.
-    const again = await whatsapp.sendTemplateToStudent(
+    const again = await send(
       ctx,
       studentId,
       "checkin_feedback",
       { link: "https://app/y" },
     );
-    expect(again!.conversationId).toBe(sent!.conversationId);
+    expect(again.conversationId).toBe(sent.conversationId);
   });
 
-  it("no-ops (null) when the student has no phone or the template is unknown", async () => {
+  it("rejects the send when the student has no phone or the template is unknown", async () => {
     const ctx = await ownerContext("wa-send-tpl-none@example.com", "clinica");
     const [noPhone] = await db
       .insert(schema.student)
@@ -465,13 +471,33 @@ describe("sendTemplateToStudent", () => {
     await addBaseTemplate("diet_published", "D", "{nome}, dieta no ar");
 
     expect(
-      await whatsapp.sendTemplateToStudent(ctx, noPhone.id, "diet_published"),
-    ).toBeNull();
+      await whatsapp.sendToStudent(ctx, noPhone.id, { key: "diet_published" }),
+    ).toEqual({ ok: false, reason: "no_phone" });
 
     const withPhone = await addStudent(ctx, "11966660002");
     expect(
-      await whatsapp.sendTemplateToStudent(ctx, withPhone, "does_not_exist"),
-    ).toBeNull();
+      await whatsapp.sendToStudent(ctx, withPhone, { key: "does_not_exist" }),
+    ).toEqual({ ok: false, reason: "no_template" });
+  });
+
+  it("rejects the send when the plan has no WhatsApp, and writes nothing", async () => {
+    const ctx = await ownerContext("wa-send-tpl-off@example.com", "clinica");
+    await db
+      .update(schema.clinic)
+      .set({ whatsappOverride: false })
+      .where(eq(schema.clinic.id, ctx.clinicId));
+    const studentId = await addStudent(ctx, "11966660003");
+    await addBaseTemplate("diet_published", "D", "{nome}, dieta no ar");
+
+    expect(await whatsapp.sendToStudent(ctx, studentId, { key: "diet_published" })).toEqual({
+      ok: false,
+      reason: "no_whatsapp",
+    });
+    const conversations = await db
+      .select({ id: schema.whatsappConversation.id })
+      .from(schema.whatsappConversation)
+      .where(eq(schema.whatsappConversation.clinicId, ctx.clinicId));
+    expect(conversations).toHaveLength(0);
   });
 });
 
@@ -500,6 +526,45 @@ describe("scheduled check-in reminders", () => {
       .where(eq(schema.student.id, studentId));
     return { ctx, studentId };
   }
+
+  async function remindersIn(clinicId: string) {
+    return db
+      .select({ id: schema.whatsappMessage.id })
+      .from(schema.whatsappMessage)
+      .where(
+        and(
+          eq(schema.whatsappMessage.clinicId, clinicId),
+          eq(schema.whatsappMessage.templateKey, "checkin_reminder"),
+        ),
+      );
+  }
+
+  it("skips a clinic that turned the WhatsApp check-in reminder off", async () => {
+    await addBaseTemplate("checkin_reminder", "Lembrete", "Oi {nome}! Check-in {periodo}?");
+    const { ctx } = await setupClinic("wa-cron-setting-off@example.com", "clinica");
+    await db
+      .update(schema.clinic)
+      .set({ feedbackWhatsappReminder: false })
+      .where(eq(schema.clinic.id, ctx.clinicId));
+
+    await runCheckinReminders(h, today);
+
+    expect(await remindersIn(ctx.clinicId)).toHaveLength(0);
+  });
+
+  it("skips an aluno that the send rejects and still reminds the next aluno", async () => {
+    await addBaseTemplate("checkin_reminder", "Lembrete", "Oi {nome}! Check-in {periodo}?");
+    const { ctx } = await setupClinic("wa-cron-skip@example.com", "clinica");
+    const offline = await addStudent(ctx, "11955550011", "Presencial");
+    await db
+      .update(schema.student)
+      .set({ modality: "in_person", createdAt: new Date("2026-01-05T12:00:00Z") })
+      .where(eq(schema.student.id, offline));
+
+    await runCheckinReminders(h, today);
+
+    expect(await remindersIn(ctx.clinicId)).toHaveLength(1);
+  });
 
   it("messages a due student once, then dedupes within the cadence period", async () => {
     await addBaseTemplate(
@@ -687,17 +752,17 @@ describe("handoff mode (coach sends through wa.me)", () => {
     const studentId = await addStudent(ctx, "11955550001", "Bia", "Souza");
     await addBaseTemplate("handoff_diet", "Dieta", "{nome}, dieta nova!");
 
-    const sent = await whatsapp.sendTemplateToStudent(
+    const sent = await send(
       ctx,
       studentId,
       "handoff_diet",
     );
 
-    expect(await messageStatus(sent!.messageId)).toBe("queued");
+    expect(await messageStatus(sent.messageId)).toBe("queued");
     const queued = await whatsapp.listQueued(ctx);
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({
-      id: sent!.messageId,
+      id: sent.messageId,
       name: "Bia Souza",
       phone: normalizePhone("11955550001"),
       body: "Bia, dieta nova!",
@@ -709,13 +774,13 @@ describe("handoff mode (coach sends through wa.me)", () => {
     const ctx = await ownerContext("wa-h-window@example.com", "clinica");
     const studentId = await addStudent(ctx, "11955550002");
     await addBaseTemplate("handoff_diet", "Dieta", "{nome}, dieta nova!");
-    const sent = await whatsapp.sendTemplateToStudent(
+    const sent = await send(
       ctx,
       studentId,
       "handoff_diet",
     );
 
-    const msg = await whatsapp.sendMessage(ctx, sent!.conversationId, {
+    const msg = await whatsapp.sendMessage(ctx, sent.conversationId, {
       type: "text",
       body: "Oi!",
     });
@@ -727,7 +792,7 @@ describe("handoff mode (coach sends through wa.me)", () => {
     const ctx = await ownerContext("wa-h-dev@example.com", "clinica");
     const studentId = await addStudent(ctx, "11955550003");
     await addBaseTemplate("handoff_diet", "Dieta", "{nome}, dieta nova!");
-    const sent = await whatsapp.sendTemplateToStudent(
+    const sent = await send(
       ctx,
       studentId,
       "handoff_diet",
@@ -735,7 +800,7 @@ describe("handoff mode (coach sends through wa.me)", () => {
 
     vi.stubEnv("WHATSAPP_PROVIDER", "dev");
     await expect(
-      whatsapp.sendMessage(ctx, sent!.conversationId, {
+      whatsapp.sendMessage(ctx, sent.conversationId, {
         type: "text",
         body: "Oi!",
       }),
@@ -748,25 +813,25 @@ describe("handoff mode (coach sends through wa.me)", () => {
     await addBaseTemplate("handoff_diet", "Dieta", "{nome}, dieta nova!");
     await addBaseTemplate("handoff_workout", "Treino", "{nome}, treino novo!");
 
-    const first = await whatsapp.sendTemplateToStudent(ctx, studentId, "handoff_diet");
-    const other = await whatsapp.sendTemplateToStudent(ctx, studentId, "handoff_workout");
-    const second = await whatsapp.sendTemplateToStudent(ctx, studentId, "handoff_diet");
+    const first = await send(ctx, studentId, "handoff_diet");
+    const other = await send(ctx, studentId, "handoff_workout");
+    const second = await send(ctx, studentId, "handoff_diet");
 
-    expect(await messageStatus(first!.messageId)).toBe("dismissed");
-    expect(await messageStatus(other!.messageId)).toBe("queued");
-    expect(await messageStatus(second!.messageId)).toBe("queued");
+    expect(await messageStatus(first.messageId)).toBe("dismissed");
+    expect(await messageStatus(other.messageId)).toBe("queued");
+    expect(await messageStatus(second.messageId)).toBe("queued");
   });
 
   it("stops offering messages older than 7 days", async () => {
     const ctx = await ownerContext("wa-h-age@example.com", "clinica");
     const studentId = await addStudent(ctx, "11955550005");
     await addBaseTemplate("handoff_diet", "Dieta", "{nome}, dieta nova!");
-    const sent = await whatsapp.sendTemplateToStudent(ctx, studentId, "handoff_diet");
+    const sent = await send(ctx, studentId, "handoff_diet");
 
     await db
       .update(schema.whatsappMessage)
       .set({ createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) })
-      .where(eq(schema.whatsappMessage.id, sent!.messageId));
+      .where(eq(schema.whatsappMessage.id, sent.messageId));
 
     expect(await whatsapp.listQueued(ctx)).toHaveLength(0);
     expect(await whatsapp.countQueued(ctx)).toBe(0);
@@ -777,15 +842,15 @@ describe("handoff mode (coach sends through wa.me)", () => {
     const studentId = await addStudent(ctx, "11955550006");
     await addBaseTemplate("handoff_diet", "Dieta", "{nome}, dieta nova!");
     await addBaseTemplate("handoff_workout", "Treino", "{nome}, treino novo!");
-    const opened = await whatsapp.sendTemplateToStudent(ctx, studentId, "handoff_diet");
-    const dropped = await whatsapp.sendTemplateToStudent(ctx, studentId, "handoff_workout");
+    const opened = await send(ctx, studentId, "handoff_diet");
+    const dropped = await send(ctx, studentId, "handoff_workout");
 
-    expect((await whatsapp.markHandedOff(ctx, opened!.messageId))!.status).toBe("handed_off");
-    expect((await whatsapp.markHandedOff(ctx, opened!.messageId))!.status).toBe("handed_off");
-    expect((await whatsapp.dismissQueued(ctx, opened!.messageId))!.status).toBe("handed_off");
+    expect((await whatsapp.markHandedOff(ctx, opened.messageId))!.status).toBe("handed_off");
+    expect((await whatsapp.markHandedOff(ctx, opened.messageId))!.status).toBe("handed_off");
+    expect((await whatsapp.dismissQueued(ctx, opened.messageId))!.status).toBe("handed_off");
 
-    expect((await whatsapp.dismissQueued(ctx, dropped!.messageId))!.status).toBe("dismissed");
-    expect((await whatsapp.markHandedOff(ctx, dropped!.messageId))!.status).toBe("dismissed");
+    expect((await whatsapp.dismissQueued(ctx, dropped.messageId))!.status).toBe("dismissed");
+    expect((await whatsapp.markHandedOff(ctx, dropped.messageId))!.status).toBe("dismissed");
 
     expect(await whatsapp.listQueued(ctx)).toHaveLength(0);
   });
@@ -795,15 +860,15 @@ describe("handoff mode (coach sends through wa.me)", () => {
     const b = await ownerContext("wa-h-iso-b@example.com", "clinica");
     const studentId = await addStudent(a, "11955550007");
     await addBaseTemplate("handoff_diet", "Dieta", "{nome}, dieta nova!");
-    const sent = await whatsapp.sendTemplateToStudent(a, studentId, "handoff_diet");
+    const sent = await send(a, studentId, "handoff_diet");
 
     expect(await whatsapp.listQueued(b)).toHaveLength(0);
     expect(await whatsapp.countQueued(b)).toBe(0);
-    expect(await whatsapp.markHandedOff(b, sent!.messageId)).toBeNull();
-    expect(await whatsapp.dismissQueued(b, sent!.messageId)).toBeNull();
-    expect(await messageStatus(sent!.messageId)).toBe("queued");
+    expect(await whatsapp.markHandedOff(b, sent.messageId)).toBeNull();
+    expect(await whatsapp.dismissQueued(b, sent.messageId)).toBeNull();
+    expect(await messageStatus(sent.messageId)).toBe("queued");
 
-    await whatsapp.markHandedOff(a, sent!.messageId);
+    await whatsapp.markHandedOff(a, sent.messageId);
     expect(await whatsapp.listRecentlyOpened(a)).toHaveLength(1);
     expect(await whatsapp.listRecentlyOpened(b)).toHaveLength(0);
   });
@@ -812,7 +877,7 @@ describe("handoff mode (coach sends through wa.me)", () => {
     const ctx = await ownerContext("wa-h-count@example.com", "clinica");
     const studentId = await addStudent(ctx, "11955550008");
     await addBaseTemplate("handoff_diet", "Dieta", "{nome}, dieta nova!");
-    await whatsapp.sendTemplateToStudent(ctx, studentId, "handoff_diet");
+    await send(ctx, studentId, "handoff_diet");
     await whatsapp.ingestInboundMessage(ctx, { from: "11955550009", body: "oi" });
 
     expect(await whatsapp.countAwaitingCoach(ctx)).toBe(2);

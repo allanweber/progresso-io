@@ -30,6 +30,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { studentKeys } from "@/lib/student-queries";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import { formatPhone } from "@/lib/phone";
 import type { PlanUsageDto } from "@/lib/plans";
@@ -102,7 +103,7 @@ export default function StudentImportPage() {
     onSuccess: (data) => {
       setResult(data);
       setRowSelection({});
-      queryClient.invalidateQueries({ queryKey: ["students"] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.list });
       queryClient.invalidateQueries({ queryKey: ["coach-plan-usage"] });
     },
   });
@@ -122,7 +123,7 @@ export default function StudentImportPage() {
         return next;
       });
       setRowSelection({});
-      queryClient.invalidateQueries({ queryKey: ["students"] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.list });
     },
   });
 

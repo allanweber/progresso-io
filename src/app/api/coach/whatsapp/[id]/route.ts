@@ -3,31 +3,18 @@ import { NextResponse } from "next/server";
 import { whatsappSendSchema } from "@/lib/whatsapp-inbox";
 import { plans, whatsapp } from "@/server/dal";
 import { WhatsAppSendError } from "@/server/dal/whatsapp";
-import {
-  apiError,
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { apiError, idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 import { whatsappLocked } from "../route";
 
-type Params = { params: Promise<{ id: string }> };
-
-/**
- * A single conversation thread. Opening it marks it read (unread → 0). Coach-
- * only, plan-gated, tenant-scoped (the conversation must belong to this clinic —
- * the DAL enforces it, returning null → 404).
- */
-export const GET = withCoach<Params>(
+export const GET = withCoach(
   "coach.whatsapp.thread",
-  async (_request, ctx, { params }) => {
-    if (!(await plans.canUseWhatsapp(ctx))) return whatsappLocked();
+  { params: idParams },
+  async ({ ctx, params }) => {
+    if (!(await plans.getEntitlements(ctx)).whatsapp) return whatsappLocked();
 
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Conversa não encontrada.");
+    const { id } = params;
 
     const thread = await whatsapp.getThread(ctx, id);
     if (!thread) return notFound("Conversa não encontrada.");
@@ -37,27 +24,16 @@ export const GET = withCoach<Params>(
   },
 );
 
-/**
- * Sends a message on a conversation — free-text (only while the 24h window is
- * open) or an approved template. The DAL enforces the window and template
- * approval; a violation surfaces as a friendly 422 so the UI can explain it.
- */
-export const POST = withCoach<Params>(
+export const POST = withCoach(
   "coach.whatsapp.send",
-  async (request, ctx, { params }) => {
-    if (!(await plans.canUseWhatsapp(ctx))) return whatsappLocked();
+  { params: idParams, body: whatsappSendSchema },
+  async ({ ctx, params, body }) => {
+    if (!(await plans.getEntitlements(ctx)).whatsapp) return whatsappLocked();
 
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Conversa não encontrada.");
-
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = whatsappSendSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
+    const { id } = params;
 
     try {
-      const message = await whatsapp.sendMessage(ctx, id, parsed.data);
+      const message = await whatsapp.sendMessage(ctx, id, body);
       if (!message) return notFound("Conversa não encontrada.");
       logger.info("whatsapp.message_sent", {
         conversationId: id,

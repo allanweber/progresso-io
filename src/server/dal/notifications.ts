@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, max, sql } from "drizzle-orm";
 
 import { type DB, schema } from "@/db";
 import type { NotificationData, NotificationType } from "@/lib/notifications";
@@ -130,4 +130,19 @@ export async function markAllRead(ctx: TenantContext): Promise<void> {
     where n.clinic_id = ${ctx.clinicId}
     on conflict do nothing
   `);
+}
+
+export async function latestInactiveAlerts(ctx: TenantContext): Promise<Map<string, Date>> {
+  const studentId = sql<string>`${schema.notification.data}->>'studentId'`;
+  const rows = await ctx.db
+    .select({ studentId, last: max(schema.notification.createdAt) })
+    .from(schema.notification)
+    .where(
+      and(
+        eq(schema.notification.clinicId, ctx.clinicId),
+        eq(schema.notification.type, "student_checkin_inactive"),
+      ),
+    )
+    .groupBy(studentId);
+  return new Map(rows.flatMap((r) => (r.last ? [[r.studentId, r.last] as const] : [])));
 }

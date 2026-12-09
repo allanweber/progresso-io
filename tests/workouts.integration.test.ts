@@ -57,6 +57,7 @@ function payload(over?: Partial<WorkoutWriteInput>): WorkoutWriteInput {
   return {
     name: "Hipertrofia",
     notes: "aquecer antes",
+    cardio: null,
     sessions: [
       {
         name: "Ficha A",
@@ -188,6 +189,7 @@ describe("workout template DAL", () => {
     const res = await workouts.createWorkout(ctxA, {
       name: "X",
       notes: null,
+      cardio: null,
       sessions: [
         {
           name: "F",
@@ -253,7 +255,7 @@ describe("workout template DAL", () => {
         email: "ana@example.com",
       })
       .returning({ id: schema.student.id });
-    await studentWorkouts.createFromTemplate(ctxA, student.id, id);
+    await studentWorkouts.lifecycle.createFromTemplate(ctxA, student.id, id);
     expect(await workouts.deleteWorkout(ctxA, id)).toEqual({
       ok: false,
       reason: "in_use",

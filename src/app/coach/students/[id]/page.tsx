@@ -50,6 +50,7 @@ import {
 /** Canonical metric keys live in the Perfil card — skip them in the answers list. */
 const METRIC_KEY_SET = new Set<string>(PROFILE_METRIC_KEYS);
 import type { PlanUsageDto } from "@/lib/plans";
+import { studentKeys, useStudent } from "@/lib/student-queries";
 import {
   ACCESS_LABELS,
   avatarPalette,
@@ -58,7 +59,6 @@ import {
   MODALITY_LABELS,
   studentInitials,
   STUDENT_STATE_STYLES,
-  type StudentRosterDto,
 } from "@/lib/students";
 import { tintStyle } from "@/lib/tint";
 
@@ -84,16 +84,10 @@ export default function StudentProfilePage() {
   });
   const canArchive = usage.data?.archive ?? true;
 
-  const { data: student, isLoading, isError, error } = useQuery({
-    queryKey: ["student", id],
-    queryFn: () =>
-      apiFetch<{ student: StudentRosterDto }>(`/api/students/${id}`).then(
-        (r) => r.student,
-      ),
-  });
+  const { data: student, isLoading, isError, error } = useStudent(id);
 
   const anamnesis = useQuery({
-    queryKey: ["student-anamnesis", id],
+    queryKey: studentKeys.anamnesis(id),
     queryFn: () =>
       apiFetch<{ anamnesis: StudentAnamnesisDto | null }>(
         `/api/students/${id}/anamnesis`,
@@ -107,8 +101,9 @@ export default function StudentProfilePage() {
   });
 
   function invalidate() {
-    queryClient.invalidateQueries({ queryKey: ["student", id] });
-    queryClient.invalidateQueries({ queryKey: ["students"] });
+    queryClient.invalidateQueries({ queryKey: studentKeys.detail(id) });
+    queryClient.invalidateQueries({ queryKey: studentKeys.list });
+    queryClient.invalidateQueries({ queryKey: ["coach-plan-usage"] });
   }
 
   const invite = useMutation({
@@ -123,7 +118,7 @@ export default function StudentProfilePage() {
     mutationFn: () =>
       apiFetch(`/api/students/${id}/delete`, { method: "DELETE" }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["students"] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.list });
       queryClient.invalidateQueries({ queryKey: ["coach-plan-usage"] });
       router.push("/coach/students");
     },
@@ -143,7 +138,7 @@ export default function StudentProfilePage() {
         body: JSON.stringify({ anamnesisId: templateId }),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["student-anamnesis", id] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.anamnesis(id) });
       setTemplateOpen(false);
       setTemplateId("");
     },

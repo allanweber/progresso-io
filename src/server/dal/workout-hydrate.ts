@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { schema } from "@/db";
@@ -26,6 +26,7 @@ import {
   type OpenGymExportResponse,
 } from "@/lib/opengym-plan";
 import type { TenantContext } from "@/server/tenant";
+import { visibleTo } from "@/server/dal/scope";
 
 const NO_MEDIA: ExerciseMediaSet = {
   image: null,
@@ -113,14 +114,14 @@ export async function loadExerciseCatalog(
       sub,
       and(
         eq(sub.exerciseId, e.id),
-        or(isNull(sub.clinicId), eq(sub.clinicId, ctx.clinicId)),
+        visibleTo(ctx, sub.clinicId),
       ),
     )
     .leftJoin(
       subEx,
       and(eq(sub.substituteExerciseId, subEx.id), eq(subEx.archived, false)),
     )
-    .where(and(inArray(e.id, ids), or(isNull(e.clinicId), eq(e.clinicId, ctx.clinicId))))
+    .where(and(inArray(e.id, ids), visibleTo(ctx, e.clinicId)))
     .orderBy(asc(subEx.name));
 
   const seenSub = new Map<string, Set<string>>();
@@ -304,7 +305,7 @@ export async function exportToOpenGym(
         .where(
           and(
             inArray(e.id, [...ids]),
-            or(isNull(e.clinicId), eq(e.clinicId, ctx.clinicId)),
+            visibleTo(ctx, e.clinicId),
           ),
         )
     : [];

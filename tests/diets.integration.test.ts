@@ -243,10 +243,10 @@ describe("diets DAL", () => {
 
     expect(await diets.archiveDiet(ctxA, created.id)).toBe(true);
 
-    // Hidden from the default listing, shown when includeArchived.
+    // Hidden from the default listing, shown when archived.
     const def = await diets.listDiets(ctxA);
     expect(def.items.some((d) => d.id === created.id)).toBe(false);
-    const all = await diets.listDiets(ctxA, { includeArchived: true });
+    const all = await diets.listDiets(ctxA, { archived: true });
     expect(all.items.some((d) => d.id === created.id)).toBe(true);
 
     expect(await diets.unarchiveDiet(ctxA, created.id)).toBe(true);

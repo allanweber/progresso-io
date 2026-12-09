@@ -33,8 +33,7 @@ grants Solo limits, so every coach sees the paid tier before landing on Free.
 
 `null` means **unlimited** — for a cap that's explicitly uncapped, and also when
 no row exists (a missing limit must never block). Read them through
-`plans.getPlanLimits(ctx)` (or the `getStudentLimit` / `getCoachLimit` /
-`canUseWhatsapp` / `canUseCalendar` shortcuts), always derived from the session's
+`plans.getEntitlements(ctx)`, always derived from the session's
 clinic. The `calendar` capability gates the coach Calendar/Agenda (Free
 excluded) — see `docs/calendar.md`.
 
@@ -46,7 +45,7 @@ Calendário. Each is stored as a nullable override column on `clinic`
 (`max_students_override`, `max_coaches_override`, `whatsapp_override`,
 `archive_override`, `calendar_override`) — **`null` = inherit the plan
 default**; a value wins for that clinic only, without changing its plan.
-`getPlanLimits` resolves `override ?? plan_default`, so overrides layer on top of
+`getEntitlements` resolves `override ?? plan_default`, so overrides layer on top of
 `plan_limit`. Backed by `PUT /api/admin/clinics/[id]/limits` (admin-gated); the
 effective limits + plan defaults come back on `GET /api/admin/clinics/[id]`.
 
@@ -89,7 +88,7 @@ one `coach-plan-usage` query (TanStack dedupes the cache):
 Archiving a student (soft-remove, keeps history, frees a slot) is a paid-tier
 capability — `plan_limit.archive` (Free/Solo = false, Clínica/Enterprise = true),
 per-clinic-overridable via `clinic.archive_override`, resolved in
-`getPlanLimits().archive`. Consequences:
+`getEntitlements().archive`. Consequences:
 
 - **Clínica/Enterprise** — the student profile shows **Arquivar/Reativar**;
   `DELETE /api/students/[id]` archives (and is refused if the plan can't archive).
@@ -106,7 +105,7 @@ Today WhatsApp is the **handoff** (`wa.me` / WhatsApp Web, see
 prepares each message and the coach sends it from their own number. It costs us
 nothing per message, so **every plan includes it, Free too**, and Free keeps it
 after the Cloud API ships. The `whatsapp` capability is therefore `true` on every
-plan; `plans.canUseWhatsapp(ctx)` still guards every send site so a platform
+plan; `plans.getEntitlements(ctx).whatsapp` still guards every send site so a platform
 admin can switch it off for one clinic (`clinic.whatsapp_override = false`).
 When it is off, the clinic falls back to e-mail:
 

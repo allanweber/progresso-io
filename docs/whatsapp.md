@@ -159,7 +159,7 @@ delete path can forget it.
 
 
 No new plan-gate column — the inbox reuses the existing `plan_limit.whatsapp`
-capability (`plans.canUseWhatsapp`), so Free is excluded and every paid plan is
+capability (`plans.getEntitlements().whatsapp`), so Free is excluded and every paid plan is
 included, with the per-clinic `clinic.whatsapp_override` still applying.
 
 ## Provider port (the abstraction)
@@ -284,7 +284,7 @@ The messages a clinic sends on its own behalf, all through the resolver above
   3 days, and from then on it's reminded **every day** the cron runs — before
   the due date, on it, and for as long as it stays unpaid afterwards — until an
   admin marks it paid or canceled. Per invoice, the channel is **WhatsApp**
-  when the clinic's plan includes it (`plans.canUseWhatsapp`) and it has a
+  when the clinic's plan includes it (`plans.getEntitlements().whatsapp`) and it has a
   usable number in `clinic.whatsapp` (Settings → Portal — gated to the same
   `solo+` tier, so a Free clinic can't even set it), **e-mail** otherwise
   (`sendInvoiceDueEmail`, with the fatura PDF attached). Idempotent per
@@ -363,7 +363,7 @@ than this endpoint, so it needs no special env. In production the route is a
 
 ## API
 
-All coach routes are coach-only, plan-gated (`canUseWhatsapp`), tenant via
+All coach routes are coach-only, plan-gated (`getEntitlements().whatsapp`), tenant via
 `getTenantContext` + the DAL, every input zod-validated (`src/lib/whatsapp-inbox.ts`):
 
 - `GET /api/coach/whatsapp` → the inbox: conversations (newest first) + templates

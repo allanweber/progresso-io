@@ -13,6 +13,7 @@ import { todayYmd } from "@/lib/calendar";
 import { CHECKIN_POSE_VALUES } from "@/lib/student-checkins";
 import { CHECKIN_REMINDER_MESSAGE_KEYS } from "@/lib/whatsapp-inbox";
 import { withdrawQueued } from "./whatsapp";
+import { withTransaction } from "./transaction";
 import type {
   AssessmentPointDto,
   CheckinDetailDto,
@@ -363,10 +364,9 @@ export async function createCoachCheckin(
   const date = input.date;
   const snapshot = await resolvePlanSnapshot(ctx, studentId, date);
 
-  const created = await ctx.db.transaction(async (tx) => {
-    const txCtx: TenantContext = { ...ctx, db: tx as unknown as typeof ctx.db };
+  const created = await withTransaction(ctx, async (txCtx) => {
 
-    const [checkin] = await tx
+    const [checkin] = await txCtx.db
       .insert(schema.studentCheckin)
       .values({
         clinicId: ctx.clinicId,
@@ -382,7 +382,7 @@ export async function createCoachCheckin(
       .returning();
 
     if (input.photos.length > 0) {
-      await tx.insert(schema.studentCheckinPhoto).values(
+      await txCtx.db.insert(schema.studentCheckinPhoto).values(
         input.photos.map((p, i) => ({
           clinicId: ctx.clinicId,
           checkinId: checkin.id,
@@ -451,9 +451,8 @@ export async function submitFeedback(
     );
   if (!target) return null;
 
-  await ctx.db.transaction(async (tx) => {
-    const txCtx: TenantContext = { ...ctx, db: tx as unknown as typeof ctx.db };
-    await tx
+  await withTransaction(ctx, async (txCtx) => {
+    await txCtx.db
       .update(schema.studentCheckin)
       .set({
         feedback: input.feedback,
@@ -570,10 +569,9 @@ export async function updateCheckin(
     .filter((p) => vacating.has(p.pose))
     .map((p) => p.storageKey);
 
-  await ctx.db.transaction(async (tx) => {
-    const txCtx: TenantContext = { ...ctx, db: tx as unknown as typeof ctx.db };
+  await withTransaction(ctx, async (txCtx) => {
 
-    await tx
+    await txCtx.db
       .update(schema.studentCheckin)
       .set({
         date: input.date,
@@ -591,7 +589,7 @@ export async function updateCheckin(
       );
 
     if (vacating.size > 0) {
-      await tx
+      await txCtx.db
         .delete(schema.studentCheckinPhoto)
         .where(
           and(
@@ -603,7 +601,7 @@ export async function updateCheckin(
     }
 
     if (input.photos.length > 0) {
-      await tx.insert(schema.studentCheckinPhoto).values(
+      await txCtx.db.insert(schema.studentCheckinPhoto).values(
         input.photos.map((p) => ({
           clinicId: ctx.clinicId,
           checkinId,
@@ -622,7 +620,7 @@ export async function updateCheckin(
         assessment: input.assessment,
       });
     } else {
-      await tx
+      await txCtx.db
         .delete(schema.checkinAssessment)
         .where(
           and(

@@ -10,19 +10,6 @@ import { billing, clinics } from "@/server/dal";
 import { apiError, notFound } from "@/server/api";
 import { withCoach } from "@/server/guard";
 
-/**
- * "Assinar" — a coach asking to subscribe, from inside the app.
- *
- * Raises (or reuses) the fatura for the chosen plan and returns the Pix
- * copia-e-cola so the coach can pay immediately, then e-mails CONTACT_EMAIL so
- * the payment can be reconciled. **Raising the fatura does not grant the plan**:
- * an admin still confirms the money and marks it paid, which flips the plan.
- *
- * The plan is validated against the self-serve allow-list and the price is
- * derived server-side — the client never sends an amount.
- */
-
-/** Only the self-serve plans; Enterprise is "sob consulta" and has no price. */
 const subscriptionSchema = z.object({
   plan: z.enum(SIGNUP_PLAN_IDS).refine((p) => p !== "free", {
     message: "Escolha um plano pago.",
@@ -31,7 +18,7 @@ const subscriptionSchema = z.object({
 
 export const POST = withCoach(
   "coach.subscription.request",
-  async (request, ctx) => {
+  async ({ request, ctx }) => {
     const parsed = subscriptionSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {
       return apiError("Escolha um plano válido para assinar.", 400);
@@ -50,8 +37,6 @@ export const POST = withCoach(
     const clinic = await clinics.getClinic(ctx);
     if (!clinic) return notFound("Clínica não encontrada.");
 
-    // Pix is optional infrastructure: with no PIX_KEY the fatura still exists and
-    // the coach is told to await contact, rather than seeing a broken code.
     const receiver = pixReceiver();
     const pixPayload = receiver
       ? buildPixPayload({
@@ -63,10 +48,7 @@ export const POST = withCoach(
         })
       : null;
 
-    // Only on first raise — reopening the panel shouldn't re-notify. Awaited so a
-    // serverless invocation can't be frozen mid-send; it never throws.
     if (created) {
-      // Identity comes from the session, never from the request body.
       const session = await getSession();
       await sendSubscriptionRequestEmail({
         clinicName: clinic.name,

@@ -4,37 +4,27 @@ import { db } from "@/db";
 import { sendAdminInviteEmail } from "@/lib/email";
 import { adminInvitations } from "@/server/dal";
 import { ADMIN_INVITE_TTL_DAYS } from "@/server/dal/admin-invitations";
-import { isUuid, notFound } from "@/server/api";
+import { appOrigin, idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withAdmin } from "@/server/guard";
 
-/**
- * Resend a pending admin invite: issues a FRESH token (superseding the old one)
- * for the same name + e-mail and re-sends the set-password e-mail. Admin-only.
- */
-type Params = { params: Promise<{ id: string }> };
-
-export const POST = withAdmin<Params>(
+export const POST = withAdmin(
   "admin.adminInvitations.resend",
-  async (request, session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound();
-
-    const invite = await adminInvitations.getPendingInvite(db, id);
+  { params: idParams },
+  async ({ request, session, params }) => {
+    const invite = await adminInvitations.getPendingInvite(db, params.id);
     if (!invite) return notFound("Convite não encontrado.");
 
-    // Re-issue (supersedes the old token, including this one).
     const { rawToken } = await adminInvitations.createAdminInvitation(db, {
       email: invite.email,
       name: invite.name,
       invitedByUserId: session.user.id,
     });
 
-    const base = process.env.BETTER_AUTH_URL ?? new URL(request.url).origin;
     await sendAdminInviteEmail({
       email: invite.email,
       firstName: invite.name.split(" ")[0] || invite.name,
-      acceptUrl: `${base}/admin-invite/accept?token=${rawToken}`,
+      acceptUrl: `${appOrigin(request)}/admin-invite/accept?token=${rawToken}`,
       expiresInDays: ADMIN_INVITE_TTL_DAYS,
     });
 

@@ -7,7 +7,7 @@ import { withStudent } from "@/server/guard";
 
 export const POST = withStudent(
   "student.privacy.deletionRequest",
-  async (_request, ctx) => {
+  async ({ ctx }) => {
     const privacy = await studentPrivacy.requestMyDeletion(ctx);
     if (!privacy) return notFound("Aluno não encontrado.");
     return NextResponse.json(privacy satisfies StudentPrivacyDto);
