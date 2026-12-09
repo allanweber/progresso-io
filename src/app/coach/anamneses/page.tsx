@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   createColumnHelper,
@@ -24,14 +23,17 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api-client";
+import { pageQuery, useCatalogFilters } from "@/lib/catalog-filters";
 import {
   ANAMNESIS_MODALITY_LABELS,
   ANAMNESIS_OBJECTIVE_LABELS,
+  anamnesisListQuerySchema,
   type AnamnesisListItemDto,
   type AnamnesisListResponse,
 } from "@/lib/anamneses";
 
 const PAGE_SIZE = 25;
+const FILTERS = anamnesisListQuerySchema.pick({});
 
 const dateFmt = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -117,73 +119,19 @@ const columns = [
 ];
 
 export default function AnamnesesListPage() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
-  const [searchInput, setSearchInput] = useState(
-    () => searchParams.get("search") ?? "",
-  );
-  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
-  // The page lives in the URL, and paginating is a real navigation (push), so
-  // browser back/forward walk the pages. The search is mirrored with replace
-  // instead — it must never build up history. Page 1 is the default, so it
-  // stays out of the URL.
-  const page = Number(searchParams.get("page")) || 1;
-
-  function goToPage(next: number) {
-    const p = new URLSearchParams(searchParams.toString());
-    if (next > 1) p.set("page", String(next));
-    else p.delete("page");
-    const qs = p.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }
-
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput.trim()), 300);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  // Mirror the search into the URL (replace, no history spam) so the list is
-  // restorable on back-navigation and shareable as a link.
-  // On mount the URL already carries it (the state was seeded from it), so skip
-  // that pass: writing here would strip the ?page= the coach arrived on. A later
-  // write is a real search change, and it drops the page — a new search starts
-  // at the first page.
-  const firstMirror = useRef(true);
-  useEffect(() => {
-    if (firstMirror.current) {
-      firstMirror.current = false;
-      return;
-    }
-    const p = new URLSearchParams();
-    if (search) p.set("search", search);
-    const qs = p.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [search, pathname, router]);
-
-  const query = useMemo(() => {
-    const p = new URLSearchParams();
-    if (search) p.set("search", search);
-    p.set("page", String(page));
-    p.set("pageSize", String(PAGE_SIZE));
-    return p.toString();
-  }, [search, page]);
+  const { searchInput, setSearchInput, search, clearSearch, query, page, goToPage } =
+    useCatalogFilters(FILTERS);
+  const listQuery = pageQuery(query, page, PAGE_SIZE);
 
   const { data, isLoading, isError, error, isFetching } = useQuery({
-    queryKey: ["anamneses", query],
-    queryFn: () => apiFetch<AnamnesisListResponse>(`/api/anamneses?${query}`),
+    queryKey: ["anamneses", listQuery],
+    queryFn: () => apiFetch<AnamnesisListResponse>(`/api/anamneses?${listQuery}`),
     placeholderData: keepPreviousData,
   });
 
   const items = useMemo(() => data?.items ?? [], [data]);
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
-  function clearSearch() {
-    setSearchInput("");
-    setSearch("");
-  }
 
   // TanStack Table (required by the frontend rules) returns functions the React
   // Compiler can't memoize — a known, harmless incompatibility for this hook.

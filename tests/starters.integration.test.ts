@@ -188,7 +188,7 @@ describe("admin import + list + delete", () => {
     expect(list.items.every((i) => i.sourceKey !== null)).toBe(true);
 
     const wlist = await listWorkoutsAcrossClinics(db as unknown as DB, {
-      clinicId: clinicA,
+      clinic: clinicA,
     });
     expect(wlist.items.length).toBe(STARTER_WORKOUTS.length);
   });

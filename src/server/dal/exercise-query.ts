@@ -13,10 +13,10 @@ import {
   type ExerciseTarget,
 } from "@/lib/exercises";
 import {
-  exerciseSearchConditions,
   exerciseSearchRank,
   exerciseSearchText,
 } from "@/server/dal/exercise-search";
+import { tokenMatches } from "@/server/dal/scope";
 import type { TenantContext } from "@/server/tenant";
 
 export type ExerciseFilters = {
@@ -40,8 +40,7 @@ export function exerciseFilterConditions(
     conds.push(eq(schema.exercise.equipment, params.equipment));
   }
   if (params.target) conds.push(eq(schema.exercise.target, params.target));
-  const term = params.search?.trim();
-  if (term) conds.push(...exerciseSearchConditions(term));
+  conds.push(...tokenMatches(schema.exercise.searchText, params.search));
   return conds;
 }
 

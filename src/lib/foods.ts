@@ -1,4 +1,4 @@
-import { z } from "@/lib/validation";
+import { queryFlag, z } from "@/lib/validation";
 
 /**
  * Client-safe food-catalog domain: the DTOs the Bibliotecas screens read and
@@ -37,8 +37,7 @@ export const foodListQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   group: z.string().trim().max(80).optional(),
   type: z.enum(["ingrediente", "preparacao"]).optional(),
-  // Restrict to this clinic's favorites (the route pre-coerces "true" → true).
-  favorite: z.boolean().optional(),
+  favorite: queryFlag,
   page: z.coerce.number().int().min(1).max(100_000).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
   sort: z.enum(FOOD_SORTS).optional(),

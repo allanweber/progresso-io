@@ -1,7 +1,9 @@
-import { and, asc, count, desc, eq, exists, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, sql } from "drizzle-orm";
 
 import { schema } from "@/db";
 import type { Food, FoodType, NutrientKind } from "@/db/schema";
+import type { FoodListQuery } from "@/lib/foods";
+import { pageWindow, tokenMatches, visibleTo } from "@/server/dal/scope";
 import type { TenantContext } from "@/server/tenant";
 
 /**
@@ -14,7 +16,6 @@ import type { TenantContext } from "@/server/tenant";
  */
 
 const DEFAULT_PAGE_SIZE = 25;
-const MAX_PAGE_SIZE = 100;
 
 /** Columns the listing may be sorted by (whitelist — never trust raw input). */
 const SORTABLE = {
@@ -25,7 +26,6 @@ const SORTABLE = {
   fat: schema.food.fat,
   fiber: schema.food.fiber,
 } as const;
-export type FoodSort = keyof typeof SORTABLE;
 
 /** Whether a food is from the shared base catalog or the clinic's own. */
 export type FoodOrigin = "base" | "clinic";
@@ -50,17 +50,7 @@ export type FoodListItem = {
   sodium: number | null;
 };
 
-export type FoodListParams = {
-  search?: string;
-  groupSlug?: string;
-  type?: FoodType;
-  /** Restrict to foods this clinic has favorited. */
-  favoritesOnly?: boolean;
-  page?: number;
-  pageSize?: number;
-  sort?: FoodSort;
-  dir?: "asc" | "desc";
-};
+export type FoodListParams = Partial<FoodListQuery>;
 
 export type FoodListResult = {
   items: FoodListItem[];
@@ -72,12 +62,12 @@ export type FoodListResult = {
 /** Builds the shared WHERE for a listing: tenant scope + not archived + filters. */
 function listWhere(ctx: TenantContext, params: FoodListParams) {
   const conds = [
-    or(isNull(schema.food.clinicId), eq(schema.food.clinicId, ctx.clinicId)),
+    visibleTo(ctx, schema.food.clinicId),
     eq(schema.food.archived, false),
   ];
-  if (params.groupSlug) conds.push(eq(schema.foodGroup.slug, params.groupSlug));
+  if (params.group) conds.push(eq(schema.foodGroup.slug, params.group));
   if (params.type) conds.push(eq(schema.food.type, params.type));
-  if (params.favoritesOnly) {
+  if (params.favorite) {
     // Only foods this clinic has favorited. An EXISTS keeps the filter join-free
     // so the count query can reuse this WHERE unchanged.
     conds.push(
@@ -94,17 +84,7 @@ function listWhere(ctx: TenantContext, params: FoodListParams) {
       ),
     );
   }
-  const term = params.search?.trim();
-  if (term) {
-    // Each whitespace token must appear in the (already unaccented) search_text.
-    // `unaccent(lower(token))` matches how search_text was built at seed time,
-    // so accents and case don't matter; the GIN trigram index accelerates it.
-    for (const token of term.split(/\s+/)) {
-      conds.push(
-        sql`${schema.food.searchText} like '%' || unaccent(lower(${token})) || '%'`,
-      );
-    }
-  }
+  conds.push(...tokenMatches(schema.food.searchText, params.search));
   return and(...conds);
 }
 
@@ -117,11 +97,7 @@ export async function listFoods(
   ctx: TenantContext,
   params: FoodListParams = {},
 ): Promise<FoodListResult> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(
-    MAX_PAGE_SIZE,
-    Math.max(1, Math.trunc(params.pageSize ?? DEFAULT_PAGE_SIZE)),
-  );
+  const { page, pageSize, offset } = pageWindow(params, DEFAULT_PAGE_SIZE);
   const where = listWhere(ctx, params);
   const term = params.search?.trim();
 
@@ -170,7 +146,7 @@ export async function listFoods(
     .where(where)
     .orderBy(...orderBy)
     .limit(pageSize)
-    .offset((page - 1) * pageSize);
+    .offset(offset);
 
   const [{ total }] = await ctx.db
     .select({ total: count() })
@@ -252,7 +228,7 @@ export async function getFood(
     .where(
       and(
         eq(schema.food.id, id),
-        or(isNull(schema.food.clinicId), eq(schema.food.clinicId, ctx.clinicId)),
+        visibleTo(ctx, schema.food.clinicId),
       ),
     );
   if (!row) return null;
@@ -294,10 +270,7 @@ export async function getFood(
     .where(
       and(
         eq(schema.foodSubstitution.foodId, id),
-        or(
-          isNull(schema.foodSubstitution.clinicId),
-          eq(schema.foodSubstitution.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.foodSubstitution.clinicId),
       ),
     )
     .orderBy(asc(substitute.description));
@@ -326,10 +299,7 @@ export async function getFood(
     .where(
       and(
         eq(schema.foodMeasure.foodId, id),
-        or(
-          isNull(schema.foodMeasure.clinicId),
-          eq(schema.foodMeasure.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.foodMeasure.clinicId),
       ),
     )
     .orderBy(desc(schema.foodMeasure.isDefault), asc(schema.foodMeasure.grams));
@@ -408,7 +378,7 @@ async function foodVisibleToClinic(
     .where(
       and(
         eq(schema.food.id, id),
-        or(isNull(schema.food.clinicId), eq(schema.food.clinicId, ctx.clinicId)),
+        visibleTo(ctx, schema.food.clinicId),
       ),
     );
   return Boolean(row);

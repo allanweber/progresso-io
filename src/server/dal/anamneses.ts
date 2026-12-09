@@ -1,15 +1,17 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import type { Database } from "@/db";
 import { schema } from "@/db";
 import {
   countQuestions,
+  type AnamnesisListQuery,
   type AnamnesisModality,
   type AnamnesisObjective,
   type AnamnesisSection,
 } from "@/lib/anamneses";
 import type { TenantContext } from "@/server/tenant";
 import { STARTER_ANAMNESES } from "@/server/anamneses/starter-templates";
+import { pageWindow, tokenMatches, unaccented } from "@/server/dal/scope";
 
 /**
  * Anamnesis (anamnese) DAL. An anamnese is a coach-authored intake
@@ -22,7 +24,6 @@ import { STARTER_ANAMNESES } from "@/server/anamneses/starter-templates";
  */
 
 const DEFAULT_PAGE_SIZE = 25;
-const MAX_PAGE_SIZE = 100;
 
 /* -------------------------------------------------------------------------- */
 /*  Read types                                                                 */
@@ -40,11 +41,7 @@ export type AnamnesisListItem = {
   updatedAt: Date;
 };
 
-export type AnamnesisListParams = {
-  search?: string;
-  page?: number;
-  pageSize?: number;
-};
+export type AnamnesisListParams = AnamnesisListQuery;
 
 export type AnamnesisListResult = {
   items: AnamnesisListItem[];
@@ -125,14 +122,7 @@ async function countUsage(
 
 function listWhere(ctx: TenantContext, params: AnamnesisListParams) {
   const conds = [eq(schema.anamnesis.clinicId, ctx.clinicId)];
-  const term = params.search?.trim();
-  if (term) {
-    for (const token of term.split(/\s+/)) {
-      conds.push(
-        sql`unaccent(lower(${schema.anamnesis.name})) like '%' || unaccent(lower(${token})) || '%'`,
-      );
-    }
-  }
+  conds.push(...tokenMatches(unaccented(schema.anamnesis.name), params.search));
   return and(...conds);
 }
 
@@ -144,11 +134,7 @@ export async function listAnamneses(
   ctx: TenantContext,
   params: AnamnesisListParams = {},
 ): Promise<AnamnesisListResult> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(
-    MAX_PAGE_SIZE,
-    Math.max(1, Math.trunc(params.pageSize ?? DEFAULT_PAGE_SIZE)),
-  );
+  const { page, pageSize, offset } = pageWindow(params, DEFAULT_PAGE_SIZE);
   const where = listWhere(ctx, params);
 
   const rows = await ctx.db
@@ -164,7 +150,7 @@ export async function listAnamneses(
     .where(where)
     .orderBy(desc(schema.anamnesis.updatedAt), asc(schema.anamnesis.id))
     .limit(pageSize)
-    .offset((page - 1) * pageSize);
+    .offset(offset);
 
   const [{ total }] = await ctx.db
     .select({ total: count() })

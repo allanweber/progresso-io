@@ -1,8 +1,9 @@
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { schema } from "@/db";
 import type { DietFoodSubstituteDto } from "@/lib/diets";
 import { dietChanged } from "@/lib/plan-changes";
+import { visibleTo } from "@/server/dal/scope";
 import type { TenantContext } from "@/server/tenant";
 import {
   EMPTY_STRUCTURE,
@@ -152,7 +153,7 @@ async function selectFoods(
     .where(
       and(
         inArray(schema.food.id, ids),
-        or(isNull(schema.food.clinicId), eq(schema.food.clinicId, ctx.clinicId)),
+        visibleTo(ctx, schema.food.clinicId),
       ),
     );
   return new Map(rows.map((r) => [r.id, r]));
@@ -264,10 +265,7 @@ async function loadCatalogSubstitutes(
     .where(
       and(
         inArray(schema.foodSubstitution.foodId, foodIds),
-        or(
-          isNull(schema.foodSubstitution.clinicId),
-          eq(schema.foodSubstitution.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.foodSubstitution.clinicId),
       ),
     )
     .orderBy(asc(schema.food.description));

@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Plus, Search, UtensilsCrossed } from "lucide-react";
 
@@ -17,75 +15,26 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { apiFetch } from "@/lib/api-client";
+import { pageQuery, useCatalogFilters } from "@/lib/catalog-filters";
 import {
   DIET_ORIGIN_LABELS,
+  dietListQuerySchema,
   formatGrams,
   formatKcal,
   type DietListResponse,
 } from "@/lib/diets";
 
 const PAGE_SIZE = 25;
+const FILTERS = dietListQuerySchema.pick({ archived: true });
 
 export default function DietsListPage() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
-  const [searchInput, setSearchInput] = useState(
-    () => searchParams.get("search") ?? "",
-  );
-  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
-  const [includeArchived, setIncludeArchived] = useState(
-    () => searchParams.get("archived") === "true",
-  );
-  // The page lives in the URL, and paginating is a real navigation (push), so
-  // browser back/forward walk the pages. The filters are mirrored with replace
-  // instead — they must never build up history. Page 1 is the default, so it
-  // stays out of the URL.
-  const page = Number(searchParams.get("page")) || 1;
-
-  function goToPage(next: number) {
-    const p = new URLSearchParams(searchParams.toString());
-    if (next > 1) p.set("page", String(next));
-    else p.delete("page");
-    const qs = p.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }
-
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput.trim()), 300);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  // On mount the URL already carries these filters (the state was seeded from
-  // it), so skip that pass: writing here would strip the ?page= the coach
-  // arrived on. A later write is a real filter change, and it drops the page —
-  // new filters start at the first page.
-  const firstMirror = useRef(true);
-  useEffect(() => {
-    if (firstMirror.current) {
-      firstMirror.current = false;
-      return;
-    }
-    const p = new URLSearchParams();
-    if (search) p.set("search", search);
-    if (includeArchived) p.set("archived", "true");
-    const qs = p.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [search, includeArchived, pathname, router]);
-
-  const query = useMemo(() => {
-    const p = new URLSearchParams();
-    if (search) p.set("search", search);
-    if (includeArchived) p.set("includeArchived", "true");
-    p.set("page", String(page));
-    p.set("pageSize", String(PAGE_SIZE));
-    return p.toString();
-  }, [search, includeArchived, page]);
+  const { searchInput, setSearchInput, filters, setFilters, query, page, goToPage } =
+    useCatalogFilters(FILTERS);
+  const listQuery = pageQuery(query, page, PAGE_SIZE);
 
   const { data, isLoading, isError, error, isFetching } = useQuery({
-    queryKey: ["diets", query],
-    queryFn: () => apiFetch<DietListResponse>(`/api/diets?${query}`),
+    queryKey: ["diets", listQuery],
+    queryFn: () => apiFetch<DietListResponse>(`/api/diets?${listQuery}`),
     placeholderData: keepPreviousData,
   });
 
@@ -124,8 +73,8 @@ export default function DietsListPage() {
           />
         </div>
         <Select
-          value={includeArchived ? "all" : "active"}
-          onValueChange={(v) => setIncludeArchived(v === "all")}
+          value={filters.archived ? "all" : "active"}
+          onValueChange={(v) => setFilters({ archived: v === "all" })}
         >
           <SelectTrigger className="w-full sm:w-56">
             <SelectValue />

@@ -1,10 +1,11 @@
-import { and, asc, count, eq, isNull, or } from "drizzle-orm";
+import { and, asc, count, eq } from "drizzle-orm";
 
 import { schema } from "@/db";
 import type { Exercise } from "@/db/schema";
 import type {
   ExerciseDetailDto,
   ExerciseFormValues,
+  ExerciseListQuery,
   ExerciseListResponse,
   ExerciseOrigin,
   ExerciseSubstituteDto,
@@ -18,35 +19,20 @@ import {
   exerciseValues,
   originOf,
   substituteColumns,
-  type ExerciseFilters,
 } from "@/server/dal/exercise-query";
 import type { TenantContext } from "@/server/tenant";
+import { pageWindow, visibleTo } from "@/server/dal/scope";
 
 const DEFAULT_PAGE_SIZE = 40;
-const MAX_PAGE_SIZE = 100;
 
-export type ExerciseListParams = ExerciseFilters & {
-  page?: number;
-  pageSize?: number;
-};
-
-function visibleTo(ctx: TenantContext) {
-  return or(
-    isNull(schema.exercise.clinicId),
-    eq(schema.exercise.clinicId, ctx.clinicId),
-  )!;
-}
+export type ExerciseListParams = ExerciseListQuery;
 
 export async function listExercises(
   ctx: TenantContext,
   params: ExerciseListParams = {},
 ): Promise<ExerciseListResponse> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(
-    MAX_PAGE_SIZE,
-    Math.max(1, Math.trunc(params.pageSize ?? DEFAULT_PAGE_SIZE)),
-  );
-  const scope = [visibleTo(ctx), eq(schema.exercise.archived, false)];
+  const { page, pageSize, offset } = pageWindow(params, DEFAULT_PAGE_SIZE);
+  const scope = [visibleTo(ctx, schema.exercise.clinicId), eq(schema.exercise.archived, false)];
   const where = and(...scope, ...exerciseFilterConditions(params));
 
   const [rows, [{ total }], facets, counts] = await Promise.all([
@@ -56,7 +42,7 @@ export async function listExercises(
       .where(where)
       .orderBy(...exerciseOrderBy(params.search))
       .limit(pageSize)
-      .offset((page - 1) * pageSize),
+      .offset(offset),
     ctx.db.select({ total: count() }).from(schema.exercise).where(where),
     exerciseFacets(ctx.db, scope, params),
     exerciseOriginCounts(ctx.db, scope),
@@ -130,7 +116,7 @@ export async function getExercise(
   const [row] = await ctx.db
     .select()
     .from(schema.exercise)
-    .where(and(eq(schema.exercise.id, id), visibleTo(ctx)));
+    .where(and(eq(schema.exercise.id, id), visibleTo(ctx, schema.exercise.clinicId)));
   if (!row) return null;
 
   const subs = await ctx.db
@@ -147,10 +133,7 @@ export async function getExercise(
     .where(
       and(
         eq(schema.exerciseSubstitution.exerciseId, id),
-        or(
-          isNull(schema.exerciseSubstitution.clinicId),
-          eq(schema.exerciseSubstitution.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.exerciseSubstitution.clinicId),
         eq(schema.exercise.archived, false),
       ),
     )
@@ -174,7 +157,7 @@ async function exerciseVisibleToClinic(
   const [row] = await ctx.db
     .select({ id: schema.exercise.id })
     .from(schema.exercise)
-    .where(and(eq(schema.exercise.id, id), visibleTo(ctx)));
+    .where(and(eq(schema.exercise.id, id), visibleTo(ctx, schema.exercise.clinicId)));
   return Boolean(row);
 }
 

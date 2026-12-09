@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, max, sql, type SQL } from "drizzle-orm";
 
 import { schema, type Database, type DB } from "@/db";
 import { formatPhone, normalizePhone } from "@/lib/phone";
@@ -25,6 +25,7 @@ import {
   getWhatsAppProvider,
   type WhatsAppProvider,
 } from "@/lib/whatsapp-provider";
+import { visibleTo } from "@/server/dal/scope";
 import type { TenantContext } from "@/server/tenant";
 import { createNotification } from "./notifications";
 import { getEntitlements } from "./plans";
@@ -232,10 +233,7 @@ export async function resolveTemplate(
       and(
         eq(schema.whatsappTemplate.key, key),
         eq(schema.whatsappTemplate.status, "approved"),
-        or(
-          isNull(schema.whatsappTemplate.clinicId),
-          eq(schema.whatsappTemplate.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.whatsappTemplate.clinicId),
       ),
     );
   // Prefer the clinic's own row over the base row.
@@ -266,10 +264,7 @@ export async function listResolvedTemplates(
     .where(
       and(
         eq(schema.whatsappTemplate.status, "approved"),
-        or(
-          isNull(schema.whatsappTemplate.clinicId),
-          eq(schema.whatsappTemplate.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.whatsappTemplate.clinicId),
       ),
     );
 

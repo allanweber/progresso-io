@@ -52,7 +52,9 @@ async function parseInput<S extends InputSchemas>(
 
   let query: unknown;
   if (schemas.query) {
-    const raw = Object.fromEntries(new URL(request.url).searchParams);
+    const raw = Object.fromEntries(
+      [...new URL(request.url).searchParams].filter(([, value]) => value !== ""),
+    );
     const parsed = schemas.query.safeParse(raw);
     if (!parsed.success) return { ok: false, response: validationError(parsed.error) };
     query = parsed.data;

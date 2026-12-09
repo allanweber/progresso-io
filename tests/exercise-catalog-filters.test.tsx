@@ -12,13 +12,24 @@ vi.mock("@/lib/api-client", () => ({
   ApiError: class extends Error {},
 }));
 
-const replace = vi.fn();
 let searchParams = new URLSearchParams();
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace, push: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => "/coach/library/exercises",
-  useSearchParams: () => searchParams,
-}));
+const listeners = new Set<() => void>();
+const replace = vi.fn((href: string) => {
+  searchParams = new URLSearchParams(href.split("?")[1] ?? "");
+  listeners.forEach((listener) => listener());
+});
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  return {
+    useRouter: () => ({ replace, push: vi.fn(), refresh: vi.fn() }),
+    usePathname: () => "/coach/library/exercises",
+    useSearchParams: () => useSyncExternalStore(subscribe, () => searchParams),
+  };
+});
 
 const { ExerciseSearch } = await import("@/components/workouts/exercise-search");
 const { ExerciseCatalog } = await import("@/components/exercises/exercise-catalog");
@@ -58,7 +69,7 @@ const urls = () => apiFetch.mock.calls.map(([url]) => url as string);
 beforeEach(() => {
   apiFetch.mockReset();
   apiFetch.mockResolvedValue(page());
-  replace.mockReset();
+  replace.mockClear();
   searchParams = new URLSearchParams();
 });
 

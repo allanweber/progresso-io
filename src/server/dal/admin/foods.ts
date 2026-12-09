@@ -12,11 +12,13 @@ import {
 
 import { type DB, schema } from "@/db";
 import type { Food, FoodType } from "@/db/schema";
+import type { AdminFoodListQuery } from "@/lib/admin";
 import type {
   FoodMeasureRow,
   FoodNutrientRow,
   FoodSubstituteRow,
 } from "@/server/dal/foods";
+import { pageWindow, tokenMatches } from "@/server/dal/scope";
 
 /**
  * Platform-admin food catalog — cross-tenant reads, base-catalog writes.
@@ -40,7 +42,6 @@ const FOOD_SORTABLE = {
   fat: schema.food.fat,
   fiber: schema.food.fiber,
 } as const;
-export type AdminFoodSort = keyof typeof FOOD_SORTABLE;
 
 export type AdminFoodOrigin = "base" | "clinic";
 
@@ -65,21 +66,7 @@ export type AdminFoodListItem = {
   sodium: number | null;
 };
 
-export type AdminFoodListParams = {
-  search?: string;
-  groupSlug?: string;
-  type?: FoodType;
-  /** base = shared catalog; clinic = any clinic's own. */
-  origin?: AdminFoodOrigin;
-  /** Restrict to one clinic's custom foods. */
-  clinicId?: string;
-  /** Include archived foods (default false). */
-  includeArchived?: boolean;
-  page?: number;
-  pageSize?: number;
-  sort?: AdminFoodSort;
-  dir?: "asc" | "desc";
-};
+export type AdminFoodListParams = Partial<AdminFoodListQuery>;
 
 export type AdminFoodListResult = {
   items: AdminFoodListItem[];
@@ -89,25 +76,17 @@ export type AdminFoodListResult = {
 };
 
 const A_DEFAULT_PAGE_SIZE = 25;
-const A_MAX_PAGE_SIZE = 100;
 
 /** Shared WHERE for the admin listing: filters, no tenant scope (admin sees all). */
 function adminFoodWhere(params: AdminFoodListParams) {
   const conds: SQL[] = [];
-  if (!params.includeArchived) conds.push(eq(schema.food.archived, false));
-  if (params.groupSlug) conds.push(eq(schema.foodGroup.slug, params.groupSlug));
+  if (!params.archived) conds.push(eq(schema.food.archived, false));
+  if (params.group) conds.push(eq(schema.foodGroup.slug, params.group));
   if (params.type) conds.push(eq(schema.food.type, params.type));
   if (params.origin === "base") conds.push(isNull(schema.food.clinicId));
   if (params.origin === "clinic") conds.push(isNotNull(schema.food.clinicId));
-  if (params.clinicId) conds.push(eq(schema.food.clinicId, params.clinicId));
-  const term = params.search?.trim();
-  if (term) {
-    for (const token of term.split(/\s+/)) {
-      conds.push(
-        sql`${schema.food.searchText} like '%' || unaccent(lower(${token})) || '%'`,
-      );
-    }
-  }
+  if (params.clinic) conds.push(eq(schema.food.clinicId, params.clinic));
+  conds.push(...tokenMatches(schema.food.searchText, params.search));
   return conds.length ? and(...conds) : undefined;
 }
 
@@ -119,11 +98,7 @@ export async function listAllFoods(
   db: DB,
   params: AdminFoodListParams = {},
 ): Promise<AdminFoodListResult> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(
-    A_MAX_PAGE_SIZE,
-    Math.max(1, Math.trunc(params.pageSize ?? A_DEFAULT_PAGE_SIZE)),
-  );
+  const { page, pageSize, offset } = pageWindow(params, A_DEFAULT_PAGE_SIZE);
   const where = adminFoodWhere(params);
   const term = params.search?.trim();
 
@@ -168,7 +143,7 @@ export async function listAllFoods(
     .where(where)
     .orderBy(...orderBy)
     .limit(pageSize)
-    .offset((page - 1) * pageSize);
+    .offset(offset);
 
   const [{ total }] = await db
     .select({ total: count() })

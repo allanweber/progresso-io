@@ -1,5 +1,5 @@
 import { MEAL_SLOT_LABELS, MEAL_SLOT_VALUES } from "@/lib/meals";
-import { z } from "@/lib/validation";
+import { queryFlag, z } from "@/lib/validation";
 
 /**
  * Client-safe diet domain: the DTOs the Dietas screens read and the zod schemas
@@ -133,8 +133,7 @@ export type DietMutationResponse = { diet: { id: string } };
 /** Query for the Dietas listing. All optional; validated before the DAL. */
 export const dietListQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
-  // A bare/"true" flag includes archived diets; the route pre-coerces it.
-  includeArchived: z.boolean().optional(),
+  archived: queryFlag,
   page: z.coerce.number().int().min(1).max(100_000).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });

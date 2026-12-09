@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, inArray } from "drizzle-orm";
 
 import { schema } from "@/db";
 import {
@@ -9,6 +9,7 @@ import {
 import type { OpenGymExportResponse } from "@/lib/opengym-plan";
 import { workoutChanged } from "@/lib/plan-changes";
 import type { WorkoutSessionDto } from "@/lib/workouts";
+import { visibleTo } from "@/server/dal/scope";
 import type { TenantContext } from "@/server/tenant";
 import { createPrescriptionLifecycle } from "./prescription-lifecycle";
 import {
@@ -153,10 +154,7 @@ async function allExercisesVisible(
     .where(
       and(
         inArray(schema.exercise.id, ids),
-        or(
-          isNull(schema.exercise.clinicId),
-          eq(schema.exercise.clinicId, ctx.clinicId),
-        ),
+        visibleTo(ctx, schema.exercise.clinicId),
       ),
     );
   return rows.length === ids.length;

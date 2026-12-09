@@ -8,7 +8,7 @@ import {
   type ExerciseOrigin,
   type ExerciseTarget,
 } from "@/lib/exercises";
-import { z } from "@/lib/validation";
+import { queryFlag, z } from "@/lib/validation";
 import {
   WORKOUT_TECHNIQUES,
   type WorkoutTechnique,
@@ -288,7 +288,7 @@ export type WorkoutMutationResponse = { workout: { id: string } };
 /** Query for the Treinos listing. All optional; validated before the DAL. */
 export const workoutListQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
-  includeArchived: z.boolean().optional(),
+  archived: queryFlag,
   page: z.coerce.number().int().min(1).max(100_000).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });

@@ -10,7 +10,9 @@ import {
 } from "drizzle-orm";
 
 import { type DB, schema } from "@/db";
+import type { AdminAnamnesisListQuery } from "@/lib/admin";
 import type { AnamnesisModality, AnamnesisObjective } from "@/lib/anamneses";
+import { pageWindow } from "@/server/dal/scope";
 
 /**
  * Anamneses (data maintenance — cross-clinic)
@@ -25,8 +27,6 @@ import type { AnamnesisModality, AnamnesisObjective } from "@/lib/anamneses";
  * it.
  */
 
-export type AdminAnamnesisOrigin = "system" | "clinic";
-
 export type AdminAnamnesisRow = {
   id: string;
   name: string;
@@ -40,13 +40,7 @@ export type AdminAnamnesisRow = {
   studentUsageCount: number;
 };
 
-export type AdminAnamnesisListParams = {
-  clinicId?: string;
-  origin?: AdminAnamnesisOrigin;
-  search?: string;
-  page?: number;
-  pageSize?: number;
-};
+export type AdminAnamnesisListParams = AdminAnamnesisListQuery;
 
 export type AdminAnamnesisListResult = {
   items: AdminAnamnesisRow[];
@@ -57,7 +51,7 @@ export type AdminAnamnesisListResult = {
 
 function adminAnamnesisWhere(params: AdminAnamnesisListParams) {
   const conds: SQL[] = [];
-  if (params.clinicId) conds.push(eq(schema.anamnesis.clinicId, params.clinicId));
+  if (params.clinic) conds.push(eq(schema.anamnesis.clinicId, params.clinic));
   if (params.origin === "system") conds.push(isNotNull(schema.anamnesis.sourceKey));
   if (params.origin === "clinic") conds.push(isNull(schema.anamnesis.sourceKey));
   const term = params.search?.trim();
@@ -77,8 +71,7 @@ export async function listAnamnesesAcrossClinics(
   db: DB,
   params: AdminAnamnesisListParams = {},
 ): Promise<AdminAnamnesisListResult> {
-  const page = Math.max(1, Math.trunc(params.page ?? 1));
-  const pageSize = Math.min(100, Math.max(1, Math.trunc(params.pageSize ?? 25)));
+  const { page, pageSize, offset } = pageWindow(params, 25);
   const where = adminAnamnesisWhere(params);
 
   const usage = sql<number>`(select count(*)::int from student_anamnesis sa where sa.source_anamnesis_id = ${schema.anamnesis.id})`;
@@ -100,7 +93,7 @@ export async function listAnamnesesAcrossClinics(
     .where(where)
     .orderBy(asc(schema.clinic.name), asc(schema.anamnesis.name))
     .limit(pageSize)
-    .offset((page - 1) * pageSize);
+    .offset(offset);
 
   const [{ total }] = await db
     .select({ total: count() })

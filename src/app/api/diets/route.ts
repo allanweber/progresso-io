@@ -2,29 +2,17 @@ import { NextResponse } from "next/server";
 
 import { dietFormSchema, dietListQuerySchema } from "@/lib/diets";
 import { diets } from "@/server/dal";
-import { apiError, validationError } from "@/server/api";
+import { apiError } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 
-export const GET = withCoach("diets.list", async ({ request, ctx }) => {
-  const p = new URL(request.url).searchParams;
-  const parsed = dietListQuerySchema.safeParse({
-    search: p.get("search") || undefined,
-    includeArchived: p.get("includeArchived") === "true" ? true : undefined,
-    page: p.get("page") || undefined,
-    pageSize: p.get("pageSize") || undefined,
-  });
-  if (!parsed.success) return validationError(parsed.error);
-  const q = parsed.data;
-
-  const result = await diets.listDiets(ctx, {
-    search: q.search,
-    includeArchived: q.includeArchived,
-    page: q.page,
-    pageSize: q.pageSize,
-  });
-  return NextResponse.json(result);
-});
+export const GET = withCoach(
+  "diets.list",
+  { query: dietListQuerySchema },
+  async ({ ctx, query }) => {
+    return NextResponse.json(await diets.listDiets(ctx, query));
+  },
+);
 
 export const POST = withCoach(
   "diets.create",
