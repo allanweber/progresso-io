@@ -1,5 +1,5 @@
 import type { Modality, Sex, StudentStatus } from "@/db/schema";
-import { z } from "@/lib/validation";
+import { type FieldErrors, z } from "@/lib/validation";
 import { brToIso } from "@/lib/date-br";
 import { normalizePhone } from "@/lib/phone";
 
@@ -263,26 +263,25 @@ const studentBaseObject = z.object({
  * WhatsApp isn't available, so neither identifier is required even for an online
  * student (`requireContact = false`). The caller derives that from the plan.
  */
+export type OnlineContact = {
+  modality: Modality;
+  email: string | null;
+  phone: string | null;
+};
+
+export function missingOnlineContact(val: OnlineContact): FieldErrors {
+  const missing: FieldErrors = {};
+  if (val.modality !== "online") return missing;
+  if (!val.email) missing.email = "E-mail é obrigatório para alunos online.";
+  if (!val.phone) missing.phone = "WhatsApp é obrigatório para alunos online.";
+  return missing;
+}
+
 function requireOnlineContact(requireContact: boolean) {
-  return (
-    val: { modality: Modality; email: string | null; phone: string | null },
-    ctx: z.RefinementCtx,
-  ) => {
+  return (val: OnlineContact, ctx: z.RefinementCtx) => {
     if (!requireContact) return;
-    if (val.modality !== "online") return;
-    if (!val.email) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["email"],
-        message: "E-mail é obrigatório para alunos online.",
-      });
-    }
-    if (!val.phone) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["phone"],
-        message: "WhatsApp é obrigatório para alunos online.",
-      });
+    for (const [field, message] of Object.entries(missingOnlineContact(val))) {
+      ctx.addIssue({ code: "custom", path: [field], message });
     }
   };
 }
@@ -323,6 +322,8 @@ export function makeStudentFormSchema(requireContact = true) {
     .superRefine(requireOnlineContact(requireContact));
 }
 export const studentFormSchema = makeStudentFormSchema(true);
+export const studentUpdateBodySchema = acceptsAbsentProfile(makeStudentFormSchema(false));
+export type StudentUpdateBody = z.output<typeof studentUpdateBodySchema>;
 
 export type StudentFormInput = z.input<typeof studentFormSchema>;
 export type StudentFormValues = z.output<typeof studentFormSchema>;
@@ -347,6 +348,8 @@ export function makeStudentRegistrationSchema(requireContact = true) {
     .superRefine(requireOnlineContact(requireContact));
 }
 export const studentRegistrationSchema = makeStudentRegistrationSchema(true);
+export const studentAdmitBodySchema = acceptsAbsentProfile(makeStudentRegistrationSchema(false));
+export type StudentAdmitBody = z.output<typeof studentAdmitBodySchema>;
 
 export type StudentRegistrationInput = z.input<typeof studentRegistrationSchema>;
 export type StudentRegistrationValues = z.output<typeof studentRegistrationSchema>;

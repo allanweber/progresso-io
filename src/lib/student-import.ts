@@ -299,6 +299,8 @@ export const importRequestSchema = z.object({
     .max(MAX_IMPORT_ROWS, `O máximo é ${MAX_IMPORT_ROWS} alunos por importação.`),
 });
 
+export type ImportRequest = z.output<typeof importRequestSchema>;
+
 export const bulkInviteRequestSchema = z.object({
   studentIds: z
     .array(z.uuid("Aluno inválido."))

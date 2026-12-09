@@ -9,8 +9,7 @@ import {
   type DietStructure,
   type DietTree,
   type StructFoodRef,
-  type StudentDietStateDto,
-  type StudentDietVersionDto,
+  type DietContent,
   type TreeFoodLine,
   type TreeMacros,
 } from "@/lib/student-diets";
@@ -311,33 +310,32 @@ function treeToWriteInput(name: string, tree: DietTree): DietWriteInput {
 }
 type DietBody = { tree: DietStructure; notes: string | null };
 
-type DietContent = { notes: string | null; tree: DietTree };
-
-function bodyOf(input: Pick<DietWriteInput, "meals" | "notes">): DietBody {
+function bodyFromInput(input: Pick<DietWriteInput, "meals" | "notes">): DietBody {
   return { tree: toStructure(input), notes: input.notes };
 }
 
-const lifecycle = createPrescriptionLifecycle<
+const tables = {
+  parent: schema.studentDiet,
+  version: schema.studentDietVersion,
+  parentId: schema.studentDietVersion.studentDietId,
+};
+
+export const lifecycle = createPrescriptionLifecycle<
+  typeof tables,
   DietBody,
   DietWriteInput,
-  DietContent,
-  StudentDietStateDto,
-  StudentDietVersionDto
+  DietContent
 >({
-  tables: {
-    parent: schema.studentDiet,
-    version: schema.studentDietVersion,
-    parentId: schema.studentDietVersion.studentDietId,
-  },
+  tables,
   blank: { tree: EMPTY_STRUCTURE, notes: null },
-  body: bodyOf,
-  bodyOf: (v) => ({ tree: v.tree, notes: v.notes }),
+  fromInput: bodyFromInput,
+  fromStored: (v) => ({ tree: v.tree, notes: v.notes }),
   hasItems: (body) => structureHasItems(body.tree),
   allVisible: (ctx, body) => allFoodsVisible(ctx, body.tree),
   changed: dietChanged,
   async template(ctx, templateId) {
     const detail = await getDiet(ctx, templateId);
-    return detail ? { name: detail.name, body: bodyOf(detail) } : null;
+    return detail ? { name: detail.name, body: bodyFromInput(detail) } : null;
   },
   async saveAsTemplate(ctx, name, content) {
     const res = await createDiet(ctx, treeToWriteInput(name, content.tree));
@@ -355,47 +353,5 @@ const lifecycle = createPrescriptionLifecycle<
     status: "draft",
   }),
   newVersion: (parentId, body) => ({ studentDietId: parentId, status: "draft", ...body }),
-  presentState: ({ activeId, current, draft, history }) => ({
-    activeDietId: activeId,
-    current: current && {
-      dietId: current.prescriptionId,
-      dietName: current.name,
-      version: current.version,
-      publishedAt: current.publishedAt,
-      ...current.content,
-    },
-    draft: draft && {
-      dietId: draft.prescriptionId,
-      dietName: draft.name,
-      versionId: draft.versionId,
-      isNewDiet: draft.isNew,
-      ...draft.content,
-    },
-    history: history.map((h) => ({
-      dietId: h.prescriptionId,
-      dietName: h.name,
-      status: h.status,
-      versions: h.versions,
-    })),
-  }),
-  presentVersion: (v) => ({
-    dietId: v.prescriptionId,
-    dietName: v.name,
-    version: v.version,
-    publishedAt: v.publishedAt,
-    ...v.content,
-  }),
 });
 
-export const {
-  getState: getStudentDietState,
-  getVersion: getStudentDietVersion,
-  createBlankDraft,
-  createFromTemplate,
-  editActive,
-  saveDraft,
-  publishDraft,
-  discardDraft,
-  saveAsTemplate,
-  deleteVersion: deleteStudentDietVersion,
-} = lifecycle;

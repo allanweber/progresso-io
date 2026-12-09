@@ -27,7 +27,7 @@ import {
 } from "@/lib/whatsapp-provider";
 import type { TenantContext } from "@/server/tenant";
 import { createNotification } from "./notifications";
-import { canUseWhatsapp } from "./plans";
+import { getEntitlements } from "./plans";
 import { withTransaction } from "./transaction";
 
 /**
@@ -530,14 +530,14 @@ export type StudentTemplate = { key: string; vars?: TemplateVars; outboxKind?: s
 
 export type SendToStudentResult =
   | { ok: true; conversationId: string; messageId: string }
-  | { ok: false; reason: "no-whatsapp" | "no-phone" | "offline" | "no-template" };
+  | { ok: false; reason: "no_whatsapp" | "no_phone" | "offline" | "no_template" };
 
 export async function sendToStudent(
   ctx: TenantContext,
   studentId: string,
   { key, vars = {}, outboxKind = key }: StudentTemplate,
 ): Promise<SendToStudentResult> {
-  if (!(await canUseWhatsapp(ctx))) return { ok: false, reason: "no-whatsapp" };
+  if (!(await getEntitlements(ctx)).whatsapp) return { ok: false, reason: "no_whatsapp" };
 
   const [student] = await ctx.db
     .select({
@@ -553,11 +553,11 @@ export async function sendToStudent(
       ),
     );
   const phone = student?.phone;
-  if (!phone) return { ok: false, reason: "no-phone" };
+  if (!phone) return { ok: false, reason: "no_phone" };
   if (student.modality !== "online") return { ok: false, reason: "offline" };
 
   const tpl = await resolveTemplate(ctx, key);
-  if (!tpl) return { ok: false, reason: "no-template" };
+  if (!tpl) return { ok: false, reason: "no_template" };
 
   const body = renderTemplate(tpl.body, {
     nome: vars.nome ?? student.firstName,

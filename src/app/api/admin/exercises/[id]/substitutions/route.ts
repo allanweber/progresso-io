@@ -3,23 +3,9 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { exerciseSubstitutionFormSchema } from "@/lib/exercises";
 import { admin } from "@/server/dal";
-import {
-  apiError,
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { apiError, idParams } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withAdmin } from "@/server/guard";
-
-/**
- * Adds a shared **base** substitution rule to an exercise (`clinic_id NULL`):
- * the chosen substitute may replace this exercise. Admin-only. Both the exercise
- * and the substitute must be base exercises; self-substitution and duplicates
- * are rejected.
- */
-type Params = { params: Promise<{ id: string }> };
 
 const REASONS: Record<string, { message: string; status: number }> = {
   same_exercise: {
@@ -34,22 +20,16 @@ const REASONS: Record<string, { message: string; status: number }> = {
   duplicate: { message: "Este substituto já está cadastrado.", status: 409 },
 };
 
-export const POST = withAdmin<Params>(
+export const POST = withAdmin(
   "admin.exercises.substitution.add",
-  async (request, _session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Exercício não encontrado.");
-
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = exerciseSubstitutionFormSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
+  { params: idParams, body: exerciseSubstitutionFormSchema },
+  async ({ params, body }) => {
+    const { id } = params;
 
     const result = await admin.addBaseExerciseSubstitution(
       db,
       id,
-      parsed.data.substituteExerciseId,
+      body.substituteExerciseId,
     );
     if (!result.ok) {
       const r = REASONS[result.reason];
@@ -57,7 +37,7 @@ export const POST = withAdmin<Params>(
     }
     logger.info("admin.exercise.base_substitution_added", {
       exerciseId: id,
-      substituteExerciseId: parsed.data.substituteExerciseId,
+      substituteExerciseId: body.substituteExerciseId,
     });
     return NextResponse.json({ substitute: result.substitute }, { status: 201 });
   },

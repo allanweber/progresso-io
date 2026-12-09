@@ -2,33 +2,20 @@ import { NextResponse } from "next/server";
 
 import { whatsappQueueActionSchema } from "@/lib/whatsapp-inbox";
 import { plans, whatsapp } from "@/server/dal";
-import {
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { idParams, notFound } from "@/server/api";
 import { withCoach } from "@/server/guard";
 import { whatsappLocked } from "../../route";
 
-type Params = { params: Promise<{ id: string }> };
-
-export const POST = withCoach<Params>(
+export const POST = withCoach(
   "coach.whatsapp.queueAction",
-  async (request, ctx, { params }) => {
-    if (!(await plans.canUseWhatsapp(ctx))) return whatsappLocked();
+  { params: idParams, body: whatsappQueueActionSchema },
+  async ({ ctx, params, body }) => {
+    if (!(await plans.getEntitlements(ctx)).whatsapp) return whatsappLocked();
 
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Mensagem não encontrada.");
-
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = whatsappQueueActionSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
+    const { id } = params;
 
     const message =
-      parsed.data.action === "handoff"
+      body.action === "handoff"
         ? await whatsapp.markHandedOff(ctx, id)
         : await whatsapp.dismissQueued(ctx, id);
     if (!message) return notFound("Mensagem não encontrada.");

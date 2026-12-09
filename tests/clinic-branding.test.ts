@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   accentThemeVars,
-  canUseBrandedPortal,
   clinicSettingsSchema,
   instagramUrl,
   portalPathPrefix,
   whatsappUrl,
 } from "@/lib/clinic-settings";
+import { canUseBrandedPortal } from "@/lib/plans";
 
 /**
  * Unit tests for the branded-portal validation + helpers (no DB). Covers the

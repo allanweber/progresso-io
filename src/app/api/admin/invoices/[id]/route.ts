@@ -3,26 +3,15 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { invoiceWriteSchema } from "@/lib/billing";
 import { admin, billing } from "@/server/dal";
-import {
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withAdmin } from "@/server/guard";
 
-type Params = { params: Promise<{ id: string }> };
-
-/**
- * One invoice (with line items + derived totals) plus its clinic — the payload
- * for the printable invoice view. Admin-only. See {@link billing.getInvoice}.
- */
-export const GET = withAdmin<Params>(
+export const GET = withAdmin(
   "admin.invoices.detail",
-  async (_request, _session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Fatura não encontrada.");
+  { params: idParams },
+  async ({ params }) => {
+    const { id } = params;
 
     const invoice = await billing.getInvoice(db, id);
     if (!invoice) return notFound("Fatura não encontrada.");
@@ -32,24 +21,13 @@ export const GET = withAdmin<Params>(
   },
 );
 
-/**
- * Replaces an invoice's editable fields + line items (admin). The sequential
- * number and status are untouched; the total is recomputed from the new line
- * items minus the discount. See {@link billing.updateInvoice}.
- */
-export const PUT = withAdmin<Params>(
+export const PUT = withAdmin(
   "admin.invoices.update",
-  async (request, session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Fatura não encontrada.");
+  { params: idParams, body: invoiceWriteSchema },
+  async ({ session, params, body }) => {
+    const { id } = params;
 
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = invoiceWriteSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
-
-    const invoice = await billing.updateInvoice(db, id, parsed.data);
+    const invoice = await billing.updateInvoice(db, id, body);
     if (!invoice) return notFound("Fatura não encontrada.");
 
     logger.info("admin.invoice.updated", { invoiceId: id, by: session.user.id });
@@ -57,12 +35,11 @@ export const PUT = withAdmin<Params>(
   },
 );
 
-/** Hard-deletes an invoice — line items cascade (admin). See {@link billing.deleteInvoice}. */
-export const DELETE = withAdmin<Params>(
+export const DELETE = withAdmin(
   "admin.invoices.delete",
-  async (_request, session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Fatura não encontrada.");
+  { params: idParams },
+  async ({ session, params }) => {
+    const { id } = params;
 
     const deleted = await billing.deleteInvoice(db, id);
     if (!deleted) return notFound("Fatura não encontrada.");

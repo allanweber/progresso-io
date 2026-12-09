@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { studentKeys } from "@/lib/student-queries";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import { formatPhone } from "@/lib/phone";
 import type { Modality, Sex } from "@/db/schema";
@@ -80,8 +81,8 @@ export function StudentForm({
         body: JSON.stringify(values),
       }),
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["students"] });
-      queryClient.invalidateQueries({ queryKey: ["student", data.student.id] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.list });
+      queryClient.invalidateQueries({ queryKey: studentKeys.detail(data.student.id) });
       router.push(`/coach/students/${data.student.id}`);
       router.refresh();
     },

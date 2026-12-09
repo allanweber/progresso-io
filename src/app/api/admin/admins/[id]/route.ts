@@ -3,26 +3,15 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { bootstrapAdminEmail, isAdminEmail } from "@/lib/roles";
 import { admin } from "@/server/dal";
-import { apiError, isAuthId, notFound } from "@/server/api";
+import { z } from "@/lib/validation";
+import { apiError, authIdSchema, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withAdmin } from "@/server/guard";
 
-/**
- * Hard-delete a platform admin. Permanent: removes the admin's user row, which
- * cascades their sessions + accounts. Admin-only. Three guard rails, enforced
- * here (the UI mirrors them by disabling the button):
- * - you can't delete yourself,
- * - you can't delete the env-seeded bootstrap admin (ADMIN_EMAIL),
- * - you can't delete the last remaining admin (never lock everyone out).
- */
-type Params = { params: Promise<{ id: string }> };
-
-export const DELETE = withAdmin<Params>(
+export const DELETE = withAdmin(
   "admin.admins.delete",
-  async (_request, session, { params }) => {
-    const { id } = await params;
-    if (!isAuthId(id)) return notFound("Administrador não encontrado.");
-
+  { params: z.object({ id: authIdSchema }) },
+  async ({ session, params: { id } }) => {
     const target = await admin.getUserById(db, id);
     if (!target || target.role !== "admin") {
       return notFound("Administrador não encontrado.");
@@ -35,8 +24,6 @@ export const DELETE = withAdmin<Params>(
       return apiError("O administrador principal não pode ser removido.", 409);
     }
 
-    // Atomic count-and-delete: the last-admin floor is enforced inside a
-    // transaction (rows locked), so concurrent deletes can't both slip through.
     const result = await admin.deleteAdminAtomic(db, id);
     if (result === "not_found") return notFound("Administrador não encontrado.");
     if (result === "last_admin") {

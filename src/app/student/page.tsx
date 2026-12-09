@@ -38,6 +38,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import Link from "next/link";
+import { portalKeys } from "@/lib/student-queries";
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -47,11 +48,11 @@ import {
   type DietMacrosDto,
 } from "@/lib/diets";
 import type {
-  StudentDietVersionDto,
+  StudentDietPublishedDto,
   TreeItem,
   TreeMeal,
 } from "@/lib/student-diets";
-import type { StudentWorkoutVersionDto } from "@/lib/student-workouts";
+import type { StudentWorkoutPublishedDto } from "@/lib/student-workouts";
 import type { WorkoutExerciseDto } from "@/lib/workouts";
 import { downloadOpenGymPlan, type OpenGymExportResponse } from "@/lib/opengym-plan";
 import type {
@@ -188,11 +189,11 @@ export default function StudentPortalPage() {
   const [confirmDeletion, setConfirmDeletion] = useState(false);
 
   const profile = useQuery({
-    queryKey: ["student", "profile"],
+    queryKey: portalKeys.profile,
     queryFn: () => apiFetch<AlunoProfileDto>("/api/student/profile"),
   });
   const privacy = useQuery({
-    queryKey: ["student", "privacy"],
+    queryKey: portalKeys.privacy,
     queryFn: () => apiFetch<StudentPrivacyDto>("/api/student/privacy"),
     enabled: privacyOpen,
   });
@@ -202,7 +203,7 @@ export default function StudentPortalPage() {
         method: "PUT",
         body: JSON.stringify({ photoConsent: consent }),
       }),
-    onSuccess: (data) => queryClient.setQueryData(["student", "privacy"], data),
+    onSuccess: (data) => queryClient.setQueryData(portalKeys.privacy, data),
   });
   const deletionRequest = useMutation({
     mutationFn: () =>
@@ -211,7 +212,7 @@ export default function StudentPortalPage() {
       }),
     onSuccess: (data) => {
       setConfirmDeletion(false);
-      queryClient.setQueryData(["student", "privacy"], data);
+      queryClient.setQueryData(portalKeys.privacy, data);
     },
   });
   const privacyError =
@@ -542,11 +543,11 @@ export default function StudentPortalPage() {
 function CheckinTab() {
   const queryClient = useQueryClient();
   const profile = useQuery({
-    queryKey: ["student", "profile"],
+    queryKey: portalKeys.profile,
     queryFn: () => apiFetch<AlunoProfileDto>("/api/student/profile"),
   });
   const privacy = useQuery({
-    queryKey: ["student", "privacy"],
+    queryKey: portalKeys.privacy,
     queryFn: () => apiFetch<StudentPrivacyDto>("/api/student/privacy"),
   });
   const consent = useMutation({
@@ -555,7 +556,7 @@ function CheckinTab() {
         method: "PUT",
         body: JSON.stringify({ photoConsent: true }),
       }),
-    onSuccess: (data) => queryClient.setQueryData(["student", "privacy"], data),
+    onSuccess: (data) => queryClient.setQueryData(portalKeys.privacy, data),
   });
   const consentForm = useForm({
     defaultValues: { accepted: false },
@@ -574,7 +575,7 @@ function CheckinTab() {
       uploadCheckinForm<CheckinDto>("/api/student/checkin", fd, setProgress),
     onSuccess: () => {
       setDone(true);
-      queryClient.invalidateQueries({ queryKey: ["student", "checkin"] });
+      queryClient.invalidateQueries({ queryKey: portalKeys.checkin });
     },
   });
 
@@ -855,7 +856,7 @@ function CheckinTab() {
 function EvolucaoTab() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const state = useQuery({
-    queryKey: ["student", "checkin"],
+    queryKey: portalKeys.checkin,
     queryFn: () => apiFetch<CheckinListDto>("/api/student/checkin"),
   });
 
@@ -1028,7 +1029,7 @@ function CheckinDetailDialog({
   onClose: () => void;
 }) {
   const detail = useQuery({
-    queryKey: ["student", "checkin", "detail", checkinId],
+    queryKey: portalKeys.checkinDetail(checkinId),
     queryFn: () =>
       apiFetch<CheckinDetailDto>(`/api/student/checkin/${checkinId}`),
     enabled: checkinId !== null,
@@ -1129,7 +1130,7 @@ function DietTab() {
   const [historyVersionId, setHistoryVersionId] = useState<string | null>(null);
 
   const state = useQuery({
-    queryKey: ["student", "diet"],
+    queryKey: portalKeys.diet,
     queryFn: () => apiFetch<MyDietStateDto>("/api/student/diet"),
   });
 
@@ -1153,8 +1154,8 @@ function DietTab() {
       d.versions.map((v) => ({
         versionId: v.versionId,
         version: v.version,
-        dietId: d.dietId,
-        dietName: d.dietName,
+        dietId: d.prescriptionId,
+        dietName: d.name,
         status: d.status,
         publishedAt: v.publishedAt,
       })),
@@ -1163,7 +1164,7 @@ function DietTab() {
       (r) =>
         !(
           current &&
-          r.dietId === current.dietId &&
+          r.dietId === current.prescriptionId &&
           r.version === current.version
         ),
     )
@@ -1193,7 +1194,7 @@ function DietTab() {
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2.5">
             <div>
               <h1 className="font-heading text-headline font-semibold tracking-tight">
-                {current.dietName}
+                {current.name}
               </h1>
               <p className="mt-1 text-body-dense text-muted-foreground">
                 Versão {current.version} · publicada em{" "}
@@ -1526,9 +1527,9 @@ function HistoryVersionDialog({
   onClose: () => void;
 }) {
   const version = useQuery({
-    queryKey: ["student", "diet", "version", versionId],
+    queryKey: portalKeys.dietVersion(versionId),
     queryFn: () =>
-      apiFetch<StudentDietVersionDto>(
+      apiFetch<StudentDietPublishedDto>(
         `/api/student/diet/versions/${versionId}`,
       ),
     enabled: versionId !== null,
@@ -1540,7 +1541,7 @@ function HistoryVersionDialog({
         <DialogHeader>
           <DialogTitle className="font-heading text-title">
             {version.data
-              ? `${version.data.dietName} · v${version.data.version}`
+              ? `${version.data.name} · v${version.data.version}`
               : "Dieta"}
           </DialogTitle>
           {version.data ? (
@@ -1616,7 +1617,7 @@ function WorkoutTab() {
   const [historyVersionId, setHistoryVersionId] = useState<string | null>(null);
 
   const state = useQuery({
-    queryKey: ["student", "workout"],
+    queryKey: portalKeys.workout,
     queryFn: () => apiFetch<MyWorkoutStateDto>("/api/student/workout"),
   });
   const openGymDownload = useMutation({
@@ -1642,8 +1643,8 @@ function WorkoutTab() {
       w.versions.map((v) => ({
         versionId: v.versionId,
         version: v.version,
-        workoutId: w.workoutId,
-        workoutName: w.workoutName,
+        workoutId: w.prescriptionId,
+        workoutName: w.name,
         status: w.status,
         publishedAt: v.publishedAt,
       })),
@@ -1652,7 +1653,7 @@ function WorkoutTab() {
       (r) =>
         !(
           current &&
-          r.workoutId === current.workoutId &&
+          r.workoutId === current.prescriptionId &&
           r.version === current.version
         ),
     )
@@ -1681,7 +1682,7 @@ function WorkoutTab() {
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2.5">
             <div>
               <h1 className="font-heading text-headline font-semibold tracking-tight">
-                {current.workoutName}
+                {current.name}
               </h1>
               <p className="mt-1 text-body-dense text-muted-foreground">
                 Versão {current.version} · publicada em{" "}
@@ -1788,9 +1789,9 @@ function WorkoutHistoryDialog({
   onClose: () => void;
 }) {
   const version = useQuery({
-    queryKey: ["student", "workout", "version", versionId],
+    queryKey: portalKeys.workoutVersion(versionId),
     queryFn: () =>
-      apiFetch<StudentWorkoutVersionDto>(
+      apiFetch<StudentWorkoutPublishedDto>(
         `/api/student/workout/versions/${versionId}`,
       ),
     enabled: versionId !== null,
@@ -1802,7 +1803,7 @@ function WorkoutHistoryDialog({
         <DialogHeader>
           <DialogTitle className="font-heading text-title">
             {version.data
-              ? `${version.data.workoutName} · v${version.data.version}`
+              ? `${version.data.name} · v${version.data.version}`
               : "Treino"}
           </DialogTitle>
           {version.data ? (

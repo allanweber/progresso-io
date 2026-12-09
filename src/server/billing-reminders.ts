@@ -30,7 +30,7 @@ const REMINDER_WINDOW_DAYS = 3;
  * same-day retry or double cron-fire can't double-message.
  *
  * Channel per invoice: **WhatsApp** when the clinic's plan includes it
- * (`plans.canUseWhatsapp`) AND it has a usable number in `clinic.whatsapp`
+ * (`plans.getEntitlements`) AND it has a usable number in `clinic.whatsapp`
  * (Settings → Portal); **e-mail** otherwise — a Free clinic, or a paid one
  * that never filled the field in. E-mail always attaches the fatura PDF
  * (`renderInvoicePdf`, the same generator behind the coach's PDF download).
@@ -84,7 +84,7 @@ export async function runInvoiceReminders(
       let channel: InvoiceReminderChannel | null = null;
 
       const provider = getWhatsAppProvider();
-      if (provider.canDeliver && phone && (await plans.canUseWhatsapp(ctx))) {
+      if (provider.canDeliver && phone && (await plans.getEntitlements(ctx)).whatsapp) {
         const tpl = await whatsapp.resolveTemplate(ctx, "invoice_due");
         if (tpl) {
           const renderedBody = renderTemplate(tpl.body, {

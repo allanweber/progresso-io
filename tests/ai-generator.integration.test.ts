@@ -422,7 +422,7 @@ describe("orphaned pending rows", () => {
 describe("plan limits", () => {
   it("resolves the seeded per-plan allowance", async () => {
     // Migration 0031 backfills these; Solo is 10.
-    expect(await plans.getAiGenerationLimit(ctxA)).toBe(10);
+    expect((await plans.getEntitlements(ctxA)).aiGenerations).toBe(10);
   });
 
   it("a per-clinic override wins over the plan", async () => {
@@ -430,7 +430,7 @@ describe("plan limits", () => {
       .update(schema.clinic)
       .set({ aiGenerationsOverride: 3 })
       .where(eq(schema.clinic.id, ctxA.clinicId));
-    expect(await plans.getAiGenerationLimit(ctxA)).toBe(3);
+    expect((await plans.getEntitlements(ctxA)).aiGenerations).toBe(3);
   });
 
   it("an override of 0 switches the feature off", async () => {
@@ -438,7 +438,7 @@ describe("plan limits", () => {
       .update(schema.clinic)
       .set({ aiGenerationsOverride: 0 })
       .where(eq(schema.clinic.id, ctxA.clinicId));
-    expect(await plans.getAiGenerationLimit(ctxA)).toBe(0);
+    expect((await plans.getEntitlements(ctxA)).aiGenerations).toBe(0);
   });
 
   it("enterprise resolves to unlimited, not to the coded default", async () => {
@@ -448,7 +448,7 @@ describe("plan limits", () => {
       .where(eq(schema.clinic.id, ctxA.clinicId));
     // The plan_limit row exists with a NULL — that means unlimited, and must not
     // be confused with "no row", which falls back to the coded default.
-    expect(await plans.getAiGenerationLimit(ctxA)).toBeNull();
+    expect((await plans.getEntitlements(ctxA)).aiGenerations).toBeNull();
   });
 });
 
@@ -1263,9 +1263,9 @@ describe("generateWorkout end to end", () => {
     expect(calls).toBe(1);
 
     // The assertion that the credit actually bought something.
-    const state = await studentWorkouts.getStudentWorkoutState(ctx, studentId);
+    const state = await studentWorkouts.lifecycle.getState(ctx, studentId);
     expect(state?.draft).not.toBeNull();
-    expect(state?.draft?.workoutName).toBe("Treino gerado");
+    expect(state?.draft?.name).toBe("Treino gerado");
     expect(state?.draft?.sessions).toHaveLength(1);
     expect(state?.draft?.sessions[0].exercises).toHaveLength(1);
     // Resolved back to a real row, not left as the model's catalog number.
@@ -1293,13 +1293,13 @@ describe("generateWorkout end to end", () => {
     await completedAnamnesis(other.ctx, other.studentId);
 
     const catalog = await buildExerciseCatalog(other.ctx);
-    const blank = await studentWorkouts.createBlankDraft(
+    const blank = await studentWorkouts.lifecycle.createBlankDraft(
       other.ctx,
       other.studentId,
       "Treino atual",
     );
     expect(blank.ok).toBe(true);
-    await studentWorkouts.publishDraft(other.ctx, other.studentId, {
+    await studentWorkouts.lifecycle.publishDraft(other.ctx, other.studentId, {
       name: "Treino atual",
       notes: null,
       sessions: [
@@ -1322,7 +1322,7 @@ describe("generateWorkout end to end", () => {
       ],
     });
 
-    const before = await studentWorkouts.getStudentWorkoutState(
+    const before = await studentWorkouts.lifecycle.getState(
       other.ctx,
       other.studentId,
     );
@@ -1351,13 +1351,13 @@ describe("generateWorkout end to end", () => {
     });
     expect(result).toMatchObject({ ok: true });
 
-    const after = await studentWorkouts.getStudentWorkoutState(
+    const after = await studentWorkouts.lifecycle.getState(
       other.ctx,
       other.studentId,
     );
     // The published workout survives untouched and the draft is there to review.
-    expect(after?.current?.workoutName).toBe("Treino atual");
-    expect(after?.draft?.workoutName).toBe("Treino gerado sobre o ativo");
+    expect(after?.current?.name).toBe("Treino atual");
+    expect(after?.draft?.name).toBe("Treino gerado sobre o ativo");
   });
 
   it("overwrites the existing draft instead of adding a second one", async () => {
@@ -1386,8 +1386,8 @@ describe("generateWorkout end to end", () => {
     });
     expect(result).toMatchObject({ ok: true });
 
-    const state = await studentWorkouts.getStudentWorkoutState(ctx, studentId);
-    expect(state?.draft?.workoutName).toBe("Treino regerado");
+    const state = await studentWorkouts.lifecycle.getState(ctx, studentId);
+    expect(state?.draft?.name).toBe("Treino regerado");
 
     const drafts = await h
       .select()
@@ -1414,10 +1414,10 @@ describe("generateWorkout end to end", () => {
         ],
       }),
     );
-    // A database error inside `saveAsDraft` — the one unknown failure the
+    // A database error inside `writeDraft` — the one unknown failure the
     // service cannot classify. It propagates, `withRoute` turns it into a 500,
     // and the audit row must not be left `pending` behind it.
-    vi.spyOn(studentWorkouts, "createBlankDraft").mockRejectedValue(
+    vi.spyOn(studentWorkouts.lifecycle, "writeDraft").mockRejectedValue(
       new Error("connection terminated"),
     );
 
@@ -1746,7 +1746,7 @@ describe("generateDiet — the server checks the answer", () => {
     expect(result.ok).toBe(true);
     expect(prompts).toHaveLength(1);
 
-    const state = await studentDiets.getStudentDietState(ctx, studentId);
+    const state = await studentDiets.lifecycle.getState(ctx, studentId);
     const grams = state?.draft?.tree.meals[0].items[0].grams ?? 0;
     // 2000 kcal ÷ 1.24 kcal/g ≈ 1613 g. Inside the same ±5% the coach asked for.
     expect((grams * 1.24) / 2000).toBeGreaterThan(0.95);
@@ -1765,7 +1765,7 @@ describe("generateDiet — the server checks the answer", () => {
     });
     expect(result.ok).toBe(true);
     expect(prompts).toHaveLength(1);
-    const state = await studentDiets.getStudentDietState(ctx, studentId);
+    const state = await studentDiets.lifecycle.getState(ctx, studentId);
     expect(state?.draft?.tree.meals[0].items[0].grams).toBeGreaterThan(0);
   });
 
@@ -1806,7 +1806,7 @@ describe("generateDiet — the server checks the answer", () => {
     // second call was made.
     if (result.ok) expect(result.repaired).toBe(true);
 
-    const state = await studentDiets.getStudentDietState(ctx, studentId);
+    const state = await studentDiets.lifecycle.getState(ctx, studentId);
     const items = state?.draft?.tree.meals.flatMap((m) => m.items) ?? [];
     expect(items).toHaveLength(2);
     expect(state?.draft?.tree.meals).toHaveLength(2);
@@ -1866,7 +1866,7 @@ describe("generateDiet — the server checks the answer", () => {
       const result = await generateDiet(ctx, studentId, { ...base });
       expect(result.ok).toBe(true);
 
-      const state = await studentDiets.getStudentDietState(ctx, studentId);
+      const state = await studentDiets.lifecycle.getState(ctx, studentId);
       const item = state?.draft?.tree.meals[0].items[0];
       expect(item?.grams).toBe(150);
       expect(item?.measureLabel).toBe("colher de sopa");
@@ -1884,7 +1884,7 @@ describe("generateDiet — the server checks the answer", () => {
       });
       expect(result.ok).toBe(true);
 
-      const state = await studentDiets.getStudentDietState(ctx, studentId);
+      const state = await studentDiets.lifecycle.getState(ctx, studentId);
       const kcal = state?.draft?.tree.totals.energyKcal ?? 0;
       expect(Math.abs(kcal - 500) / 500).toBeLessThan(0.05);
       // And it says so, rather than quietly handing over different numbers
@@ -1895,7 +1895,7 @@ describe("generateDiet — the server checks the answer", () => {
     it("keeps plain grams when the model gives no count", async () => {
       stubSequence([rice(180)]);
       await generateDiet(ctx, studentId, { ...base });
-      const state = await studentDiets.getStudentDietState(ctx, studentId);
+      const state = await studentDiets.lifecycle.getState(ctx, studentId);
       const item = state?.draft?.tree.meals[0].items[0];
       expect(item?.grams).toBe(180);
       expect(item?.measureLabel).toBeNull();

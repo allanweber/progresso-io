@@ -76,7 +76,7 @@ describe("clinic settings", () => {
     });
   });
 
-  it("scopes updates to the caller's clinic and detects subdomain conflicts", async () => {
+  it("scopes updates to the caller's clinic", async () => {
     const ctxA = await coachContext("settings-b@example.com", "Coach B");
     const ctxB = await coachContext("settings-c@example.com", "Coach C");
 
@@ -100,12 +100,6 @@ describe("clinic settings", () => {
     expect(cSettings!.name).not.toBe("Clínica B");
     expect(cSettings!.portalSlug).toBeNull();
 
-    // The subdomain is taken from another clinic's point of view…
-    expect(await clinics.isSubdomainTaken(ctxB, "clinica-b")).toBe(true);
-    // …but never conflicts with the clinic that owns it (re-saving is fine)…
-    expect(await clinics.isSubdomainTaken(ctxA, "clinica-b")).toBe(false);
-    // …and a free slug is available to anyone.
-    expect(await clinics.isSubdomainTaken(ctxB, "clinica-c")).toBe(false);
   });
 });
 
@@ -240,6 +234,13 @@ describe("public branded portal", () => {
     });
 
     expect(result).toEqual({ ok: false, reason: "slug_taken" });
+
+    const resaved = await clinics.updateClinicSettings(owner, {
+      name: "Brand F",
+      portalSlug: "brand-f",
+      ...branding,
+    });
+    expect(resaved.ok).toBe(true);
   });
 
   /**

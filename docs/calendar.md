@@ -78,7 +78,7 @@ DST/offset boundary.
 The Calendar is gated exactly like WhatsApp/archive: a `plan_limit.calendar`
 boolean (Free = false, Solo/Clínica/Enterprise = true) with a per-clinic
 `clinic.calendar_override` (`null` = inherit the plan). Resolved by
-`plans.getPlanLimits().calendar` / `plans.canUseCalendar(ctx)` — `override ??
+`plans.getEntitlements(ctx).calendar` — `override ??
 plan_default`. The coach layout hides the "Calendário" nav item when the plan
 doesn't include it; the page itself shows an **upsell empty-state** if a Free
 coach hits the route directly (the API answers 403). A platform admin can toggle
@@ -87,7 +87,7 @@ the override per clinic on `/admin/clinics/[id]` → "Limites desta clínica"
 
 ## API
 
-All coach-only, plan-gated (`canUseCalendar`), tenant via `requireClinic` + DAL,
+All coach-only, plan-gated (`getEntitlements().calendar`), tenant via `requireClinic` + DAL,
 every input zod-validated (`src/lib/calendar.ts`):
 
 - `GET /api/coach/calendar?from=&to=` → the merged items + active-student options
@@ -133,7 +133,7 @@ on `/coach/calendar`, which is the page built to show it.
 - lib: `calendar.ts` (types, zod, PT-BR labels + colours, BRT date math,
   `computeCheckinDue`); `plans.ts` (`PLAN_DEFAULT_CALENDAR`).
 - DAL: `calendar-events.ts` (merged read + CRUD), `plans.ts`
-  (`getPlanLimits().calendar`, `canUseCalendar`), `students.ts`
+  (`getEntitlements().calendar`), `students.ts`
   (`getCoachDashboard` pending check-ins), `admin.ts` (limits row + override).
 - API: `coach/calendar` (GET/POST), `coach/calendar/[id]` (PATCH/DELETE),
   `coach/dashboard` (extended), `admin/clinics/[id]/limits` (+calendar).

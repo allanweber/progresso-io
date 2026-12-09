@@ -36,7 +36,7 @@ On every read the DAL **hydrates** that structure against the current catalog
 execution steps, muscles) and merges each item's custom substitutes with the
 exercise's live **library** substitutes — with a **single joined query** over all
 referenced exercise ids. So a coach's catalog correction reaches **every**
-student immediately, with **no re-publish**. A `getStudentWorkoutState` read
+student immediately, with **no re-publish**. A `lifecycle.getState` read
 hydrates the draft + current trees together (one catalog query for both). A
 hard-deleted exercise shows an "Exercício indisponível" placeholder.
 
@@ -63,11 +63,13 @@ Every function takes a `TenantContext` and scopes by `ctx.clinicId` +
 `studentId`:
 
 - `hydrateStructure` — the core read helper (stored structure → live session tree).
-- `getStudentWorkoutState` — one read for the tab: the aluno-visible `current`,
+- `lifecycle.getState` — one read for the tab: the aluno-visible `current`,
   the in-flight `draft`, and the `history`.
-- `getStudentWorkoutVersion` — a single published version, hydrated live.
+- `lifecycle.getVersion` — a single published version, hydrated live.
 - `createBlankDraft` / `createFromTemplate` — start a new workout (draft v1).
 - `editActive` — open a draft of the active workout (copies its structure).
+- `writeDraft` — write a full program into the draft in one transaction. If no
+  draft exists, it opens one. The AI generator uses it.
 - `saveDraft` / `publishDraft` — save / number the version (exercises validated
   visible: `invalid_exercise`; publish requires ≥ 1 exercise: `empty`).
 - `discardDraft` — delete the draft (removes a brand-new workout entirely).

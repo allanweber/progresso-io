@@ -8,7 +8,7 @@ import { z } from "@/lib/validation";
 import { clinics, notifications, studentAnamneses } from "@/server/dal";
 import { sendPortalInviteOnAnamnesisFilled } from "@/server/onboarding";
 import { recordFailure, tooManyAttempts } from "@/server/anamnesis-fill-attempts";
-import { apiError, readJson, validationError } from "@/server/api";
+import { apiError, appOrigin, readJson, validationError } from "@/server/api";
 import { logger, withRoute } from "@/server/observability";
 
 /**
@@ -115,7 +115,7 @@ export const POST = withRoute("anamneseFill.submit", async (request) => {
   // must never turn a successfully submitted questionnaire into an error.
   const owner = await clinics.getClinicOwner(db, result.clinicId);
   if (owner) {
-    const base = process.env.BETTER_AUTH_URL ?? new URL(request.url).origin;
+    const base = appOrigin(request);
     await sendPortalInviteOnAnamnesisFilled(
       { db, clinicId: result.clinicId, userId: owner, role: "coach" },
       result.studentId,

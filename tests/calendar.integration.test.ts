@@ -56,8 +56,8 @@ describe("calendar plan gate", () => {
   it("excludes Free and includes the paid plans", async () => {
     const free = await ownerContext("cal-free@example.com", "free");
     const solo = await ownerContext("cal-solo@example.com", "solo");
-    expect(await plans.canUseCalendar(free)).toBe(false);
-    expect(await plans.canUseCalendar(solo)).toBe(true);
+    expect((await plans.getEntitlements(free)).calendar).toBe(false);
+    expect((await plans.getEntitlements(solo)).calendar).toBe(true);
   });
 });
 

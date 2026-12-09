@@ -1,8 +1,12 @@
 import { and, desc, eq, inArray, max } from "drizzle-orm";
 
 import { schema } from "@/db";
-import type { DietStructure } from "@/lib/student-diets";
-import type { WorkoutStructure } from "@/lib/student-workouts";
+import type {
+  PrescriptionDraftDto,
+  PrescriptionHistoryDto,
+  PrescriptionPublishedDto,
+  PrescriptionStateDto,
+} from "@/lib/prescriptions";
 import type { TenantContext } from "@/server/tenant";
 import { withTransaction } from "./transaction";
 
@@ -18,78 +22,71 @@ export type PrescriptionTables =
       parentId: typeof schema.studentDietVersion.studentDietId;
     };
 
-type ParentInsert =
-  | typeof schema.studentWorkout.$inferInsert
-  | typeof schema.studentDiet.$inferInsert;
-
-type VersionInsert =
-  | typeof schema.studentWorkoutVersion.$inferInsert
-  | typeof schema.studentDietVersion.$inferInsert;
-
-export type PrescriptionBody = {
-  tree: WorkoutStructure | DietStructure;
-  notes: string | null;
-  cardio?: string | null;
-};
-
-export type StoredVersion<B extends PrescriptionBody> = B & {
+export type StoredVersion<B extends object> = B & {
   id: string;
   status: "draft" | "published";
   version: number | null;
   publishedAt: Date | null;
 };
 
-export type PrescriptionDraft<H> = {
-  prescriptionId: string;
-  name: string;
-  versionId: string;
-  isNew: boolean;
-  content: H;
-};
-
-export type PrescriptionPublished<H> = {
-  prescriptionId: string;
-  name: string;
-  versionId: string;
+type PublishedVersion<B extends object> = StoredVersion<B> & {
+  status: "published";
   version: number;
-  publishedAt: string;
-  content: H;
+  publishedAt: Date;
 };
 
-export type PrescriptionHistory = {
-  prescriptionId: string;
-  name: string;
-  status: "active" | "archived";
-  versions: { versionId: string; version: number; publishedAt: string }[];
-};
+function isPublished<B extends object>(
+  version: StoredVersion<B>,
+): version is PublishedVersion<B> {
+  return (
+    version.status === "published" &&
+    version.version !== null &&
+    version.publishedAt !== null
+  );
+}
 
-export type PrescriptionState<H> = {
-  activeId: string | null;
-  current: PrescriptionPublished<H> | null;
-  draft: PrescriptionDraft<H> | null;
-  history: PrescriptionHistory[];
-};
-
-export type PrescriptionAdapter<B extends PrescriptionBody, Input extends { name: string }, H, StateDto, VersionDto> = {
-  tables: PrescriptionTables;
+export type PrescriptionAdapter<
+  T extends PrescriptionTables,
+  B extends object,
+  Input extends { name: string },
+  C extends object,
+> = {
+  tables: T;
   blank: B;
-  body(input: Input): B;
-  bodyOf(version: StoredVersion<B>): B;
+  fromInput(input: Input): B;
+  fromStored(version: StoredVersion<B>): B;
   hasItems(body: B): boolean;
   allVisible(ctx: TenantContext, body: B): Promise<boolean>;
   changed(next: B & { name: string }, previous: B & { name: string }): boolean;
-  template(ctx: TenantContext, templateId: string): Promise<{ name: string; body: B } | null>;
-  saveAsTemplate(ctx: TenantContext, name: string, content: H): Promise<string | null>;
-  hydrate(ctx: TenantContext, bodies: B[]): Promise<H[]>;
-  newParent(values: { clinicId: string; studentId: string; name: string; sourceId: string | null }): ParentInsert;
-  newVersion(parentId: string, body: B): VersionInsert;
-  presentState(state: PrescriptionState<H>): StateDto;
-  presentVersion(version: PrescriptionPublished<H>): VersionDto;
+  template(
+    ctx: TenantContext,
+    templateId: string,
+  ): Promise<{ name: string; body: B } | null>;
+  saveAsTemplate(
+    ctx: TenantContext,
+    name: string,
+    content: C,
+  ): Promise<string | null>;
+  hydrate(ctx: TenantContext, bodies: B[]): Promise<C[]>;
+  newParent(values: {
+    clinicId: string;
+    studentId: string;
+    name: string;
+    sourceId: string | null;
+  }): T["parent"]["$inferInsert"];
+  newVersion(parentId: string, body: B): T["version"]["$inferInsert"];
 };
 
 export type PrescriptionWriteResult =
   | { ok: true; prescriptionId: string; versionId: string }
-  | { ok: false; reason: "not_found" | "has_draft" | "invalid_item" | "no_active" | "empty" };
+  | {
+      ok: false;
+      reason: "not_found" | "has_draft" | "invalid_item" | "no_active";
+    };
+
+export type DraftWriteResult =
+  | { ok: true; prescriptionId: string; versionId: string }
+  | { ok: false; reason: "not_found" | "invalid_item" };
 
 export type PrescriptionPublishResult =
   | { ok: true; prescriptionId: string; version: number; unchanged: boolean }
@@ -99,30 +96,59 @@ export type SaveAsTemplateResult =
   | { ok: true; id: string }
   | { ok: false; reason: "not_found" | "invalid_item" };
 
+export type DiscardDraftResult =
+  | { ok: true }
+  | { ok: false; reason: "not_found" };
+
 export type DeleteVersionResult =
   | { ok: true; deletedPrescription: boolean }
   | { ok: false; reason: "not_found" | "current" };
 
+export type PrescriptionFailureReason =
+  | Extract<PrescriptionWriteResult, { ok: false }>["reason"]
+  | Extract<PrescriptionPublishResult, { ok: false }>["reason"]
+  | Extract<SaveAsTemplateResult, { ok: false }>["reason"]
+  | Extract<DeleteVersionResult, { ok: false }>["reason"];
+
+const NOT_FOUND = { ok: false, reason: "not_found" } as const;
+
 export function createPrescriptionLifecycle<
-  B extends PrescriptionBody,
+  T extends PrescriptionTables,
+  B extends object,
   Input extends { name: string },
-  H,
-  StateDto,
-  VersionDto,
->(adapter: PrescriptionAdapter<B, Input, H, StateDto, VersionDto>) {
-  const t = adapter.tables;
+  C extends object,
+>(adapter: PrescriptionAdapter<T, B, Input, C>) {
+  const t: PrescriptionTables = adapter.tables;
   const stored = (row: { id: string }) => row as StoredVersion<B>;
 
-  async function studentInClinic(ctx: TenantContext, studentId: string): Promise<boolean> {
-    const [row] = await ctx.db
-      .select({ id: schema.student.id })
-      .from(schema.student)
-      .where(and(eq(schema.student.id, studentId), eq(schema.student.clinicId, ctx.clinicId)));
-    return Boolean(row);
+  function ownedBy(ctx: TenantContext, studentId: string) {
+    return and(
+      eq(t.parent.clinicId, ctx.clinicId),
+      eq(t.parent.studentId, studentId),
+    );
   }
 
-  function ownedBy(ctx: TenantContext, studentId: string) {
-    return and(eq(t.parent.clinicId, ctx.clinicId), eq(t.parent.studentId, studentId));
+  function studentQuery(ctx: TenantContext, studentId: string) {
+    return ctx.db
+      .select({ id: schema.student.id })
+      .from(schema.student)
+      .where(
+        and(
+          eq(schema.student.id, studentId),
+          eq(schema.student.clinicId, ctx.clinicId),
+        ),
+      );
+  }
+
+  function underStudentLock<R>(
+    ctx: TenantContext,
+    studentId: string,
+    run: (txCtx: TenantContext) => Promise<R>,
+  ): Promise<R | typeof NOT_FOUND> {
+    return withTransaction(ctx, async (txCtx) => {
+      const [student] = await studentQuery(txCtx, studentId).for("update");
+      return student ? run(txCtx) : NOT_FOUND;
+    });
   }
 
   async function findDraft(ctx: TenantContext, studentId: string) {
@@ -135,17 +161,36 @@ export function createPrescriptionLifecycle<
     return row ? { parent: row.parent, version: stored(row.version) } : null;
   }
 
-  async function latestPublished(ctx: TenantContext, parentId: string) {
+  async function findActiveId(
+    ctx: TenantContext,
+    studentId: string,
+  ): Promise<string | null> {
+    const [row] = await ctx.db
+      .select({ id: t.parent.id })
+      .from(t.parent)
+      .where(and(ownedBy(ctx, studentId), eq(t.parent.status, "active")));
+    return row?.id ?? null;
+  }
+
+  async function latestPublished(
+    ctx: TenantContext,
+    parentId: string,
+  ): Promise<PublishedVersion<B> | null> {
     const [row] = await ctx.db
       .select()
       .from(t.version)
       .where(and(eq(t.parentId, parentId), eq(t.version.status, "published")))
       .orderBy(desc(t.version.version))
       .limit(1);
-    return row ? stored(row) : null;
+    const version = row ? stored(row) : null;
+    return version && isPublished(version) ? version : null;
   }
 
-  async function findPublished(ctx: TenantContext, studentId: string, versionId: string) {
+  async function findPublished(
+    ctx: TenantContext,
+    studentId: string,
+    versionId: string,
+  ) {
     const [row] = await ctx.db
       .select({ parent: t.parent, version: t.version })
       .from(t.version)
@@ -157,40 +202,79 @@ export function createPrescriptionLifecycle<
           eq(t.version.status, "published"),
         ),
       );
-    return row ? { parent: row.parent, version: stored(row.version) } : null;
+    const version = row ? stored(row.version) : null;
+    return row && version && isPublished(version)
+      ? { parent: row.parent, version }
+      : null;
   }
 
-  async function openDraftGuard(
+  function published(
+    parent: { id: string; name: string },
+    version: PublishedVersion<B>,
+    content: C,
+  ): PrescriptionPublishedDto<C> {
+    return {
+      ...content,
+      prescriptionId: parent.id,
+      name: parent.name,
+      versionId: version.id,
+      version: version.version,
+      publishedAt: version.publishedAt.toISOString(),
+    };
+  }
+
+  async function insertVersion(
+    ctx: TenantContext,
+    parentId: string,
+    body: B,
+  ): Promise<string> {
+    const [version] = await ctx.db
+      .insert(t.version)
+      .values(adapter.newVersion(parentId, body))
+      .returning({ id: t.version.id });
+    return version.id;
+  }
+
+  function openDraft(
     ctx: TenantContext,
     studentId: string,
-  ): Promise<PrescriptionWriteResult | null> {
-    if (!(await studentInClinic(ctx, studentId))) return { ok: false, reason: "not_found" };
-    if (await findDraft(ctx, studentId)) return { ok: false, reason: "has_draft" };
-    return null;
+    create: (txCtx: TenantContext) => Promise<PrescriptionWriteResult>,
+  ): Promise<PrescriptionWriteResult> {
+    return underStudentLock(ctx, studentId, async (txCtx) =>
+      (await findDraft(txCtx, studentId))
+        ? { ok: false, reason: "has_draft" }
+        : create(txCtx),
+    );
   }
 
-  async function createNew(
-    ctx: TenantContext,
+  async function insertNew(
+    txCtx: TenantContext,
     studentId: string,
     name: string,
     sourceId: string | null,
     body: B,
-  ): Promise<PrescriptionWriteResult> {
-    return withTransaction(ctx, async (txCtx) => {
-      const [parent] = await txCtx.db
-        .insert(t.parent)
-        .values(adapter.newParent({ clinicId: ctx.clinicId, studentId, name, sourceId }))
-        .returning({ id: t.parent.id });
-      const [version] = await txCtx.db
-        .insert(t.version)
-        .values(adapter.newVersion(parent.id, body))
-        .returning({ id: t.version.id });
-      return { ok: true, prescriptionId: parent.id, versionId: version.id };
-    });
+  ): Promise<{ ok: true; prescriptionId: string; versionId: string }> {
+    const [parent] = await txCtx.db
+      .insert(t.parent)
+      .values(
+        adapter.newParent({
+          clinicId: txCtx.clinicId,
+          studentId,
+          name,
+          sourceId,
+        }),
+      )
+      .returning({ id: t.parent.id });
+    const versionId = await insertVersion(txCtx, parent.id, body);
+    return { ok: true, prescriptionId: parent.id, versionId };
   }
 
-  async function getState(ctx: TenantContext, studentId: string): Promise<StateDto | null> {
-    if (!(await studentInClinic(ctx, studentId))) return null;
+  async function getState(
+    ctx: TenantContext,
+    studentId: string,
+  ): Promise<PrescriptionStateDto<C> | null> {
+    const [student] = await studentQuery(ctx, studentId);
+    if (!student) return null;
 
     const parents = await ctx.db
       .select({ id: t.parent.id, name: t.parent.name, status: t.parent.status })
@@ -198,7 +282,7 @@ export function createPrescriptionLifecycle<
       .where(ownedBy(ctx, studentId))
       .orderBy(desc(t.parent.createdAt), desc(t.parent.id));
     if (parents.length === 0) {
-      return adapter.presentState({ activeId: null, current: null, draft: null, history: [] });
+      return { activeId: null, current: null, draft: null, history: [] };
     }
 
     const rows = await ctx.db
@@ -210,82 +294,78 @@ export function createPrescriptionLifecycle<
           parents.map((p) => p.id),
         ),
       );
-    const versions = rows.map((r) => ({ parentId: r.parentId, version: stored(r.version) }));
+    const versions = rows.map((r) => ({
+      parentId: r.parentId,
+      version: stored(r.version),
+    }));
 
-    const publishedByParent = new Map<string, StoredVersion<B>[]>();
+    const publishedByParent = new Map<string, PublishedVersion<B>[]>();
     for (const { parentId, version } of versions) {
-      if (version.status !== "published") continue;
-      publishedByParent.set(parentId, [...(publishedByParent.get(parentId) ?? []), version]);
+      if (!isPublished(version)) continue;
+      publishedByParent.set(parentId, [
+        ...(publishedByParent.get(parentId) ?? []),
+        version,
+      ]);
     }
     for (const list of publishedByParent.values()) {
-      list.sort((a, b) => (b.version ?? 0) - (a.version ?? 0));
+      list.sort((a, b) => b.version - a.version);
     }
 
-    const draftRow = versions.find((v) => v.version.status === "draft") ?? null;
-    const draftParent = draftRow ? parents.find((p) => p.id === draftRow.parentId)! : null;
-    const active = parents.find((p) => p.status === "active") ?? null;
-    const currentVersion = active ? (publishedByParent.get(active.id)?.[0] ?? null) : null;
+    const draftRow = versions.find((v) => v.version.status === "draft");
+    const draftParent = draftRow
+      ? parents.find((p) => p.id === draftRow.parentId)
+      : undefined;
+    const active = parents.find((p) => p.status === "active");
+    const currentVersion = active
+      ? publishedByParent.get(active.id)?.[0]
+      : undefined;
 
+    const toHydrate = [draftRow?.version, currentVersion].filter(
+      (v): v is StoredVersion<B> => v !== undefined,
+    );
     const hydrated = await adapter.hydrate(
       ctx,
-      [draftRow?.version, currentVersion].flatMap((v) => (v ? [adapter.bodyOf(v)] : [])),
+      toHydrate.map((v) => adapter.fromStored(v)),
     );
-    const draftContent = draftRow ? hydrated.shift() : undefined;
-    const currentContent = currentVersion ? hydrated.shift() : undefined;
+    const contentOf = (version: StoredVersion<B>) =>
+      hydrated[toHydrate.indexOf(version)];
 
-    return adapter.presentState({
-      activeId: active?.id ?? null,
-      draft:
-        draftRow && draftParent
-          ? {
-              prescriptionId: draftParent.id,
-              name: draftParent.name,
-              versionId: draftRow.version.id,
-              isNew: draftParent.status === "draft",
-              content: draftContent!,
-            }
-          : null,
-      current:
-        active && currentVersion
-          ? {
-              prescriptionId: active.id,
-              name: active.name,
-              versionId: currentVersion.id,
-              version: currentVersion.version!,
-              publishedAt: currentVersion.publishedAt!.toISOString(),
-              content: currentContent!,
-            }
-          : null,
-      history: parents
-        .filter((p) => (publishedByParent.get(p.id)?.length ?? 0) > 0)
-        .map((p) => ({
+    const draft: PrescriptionDraftDto<C> | null =
+      draftRow && draftParent
+        ? {
+            ...contentOf(draftRow.version),
+            prescriptionId: draftParent.id,
+            name: draftParent.name,
+            versionId: draftRow.version.id,
+            isNew: draftParent.status === "draft",
+          }
+        : null;
+
+    const history: PrescriptionHistoryDto[] = parents.flatMap((p) => {
+      const list = publishedByParent.get(p.id) ?? [];
+      if (list.length === 0) return [];
+      return [
+        {
           prescriptionId: p.id,
           name: p.name,
           status: p.status === "archived" ? "archived" : "active",
-          versions: (publishedByParent.get(p.id) ?? []).map((v) => ({
+          versions: list.map((v) => ({
             versionId: v.id,
-            version: v.version!,
-            publishedAt: v.publishedAt!.toISOString(),
+            version: v.version,
+            publishedAt: v.publishedAt.toISOString(),
           })),
-        })),
+        },
+      ];
     });
-  }
 
-  async function readPublished(
-    ctx: TenantContext,
-    studentId: string,
-    versionId: string,
-  ): Promise<PrescriptionPublished<H> | null> {
-    const row = await findPublished(ctx, studentId, versionId);
-    if (!row) return null;
-    const [content] = await adapter.hydrate(ctx, [adapter.bodyOf(row.version)]);
     return {
-      prescriptionId: row.parent.id,
-      name: row.parent.name,
-      versionId: row.version.id,
-      version: row.version.version!,
-      publishedAt: row.version.publishedAt!.toISOString(),
-      content,
+      activeId: active?.id ?? null,
+      draft,
+      current:
+        active && currentVersion
+          ? published(active, currentVersion, contentOf(currentVersion))
+          : null,
+      history,
     };
   }
 
@@ -293,19 +373,21 @@ export function createPrescriptionLifecycle<
     ctx: TenantContext,
     studentId: string,
     versionId: string,
-  ): Promise<VersionDto | null> {
-    const version = await readPublished(ctx, studentId, versionId);
-    return version ? adapter.presentVersion(version) : null;
+  ): Promise<PrescriptionPublishedDto<C> | null> {
+    const row = await findPublished(ctx, studentId, versionId);
+    if (!row) return null;
+    const [content] = await adapter.hydrate(ctx, [adapter.fromStored(row.version)]);
+    return published(row.parent, row.version, content);
   }
 
-  async function createBlankDraft(
+  function createBlankDraft(
     ctx: TenantContext,
     studentId: string,
     name: string,
   ): Promise<PrescriptionWriteResult> {
-    const blocked = await openDraftGuard(ctx, studentId);
-    if (blocked) return blocked;
-    return createNew(ctx, studentId, name, null, adapter.blank);
+    return openDraft(ctx, studentId, (txCtx) =>
+      insertNew(txCtx, studentId, name, null, adapter.blank),
+    );
   }
 
   async function createFromTemplate(
@@ -314,96 +396,148 @@ export function createPrescriptionLifecycle<
     templateId: string,
     name?: string,
   ): Promise<PrescriptionWriteResult> {
-    const blocked = await openDraftGuard(ctx, studentId);
-    if (blocked) return blocked;
-
-    const template = await adapter.template(ctx, templateId);
-    if (!template) return { ok: false, reason: "not_found" };
-    if (!(await adapter.allVisible(ctx, template.body))) return { ok: false, reason: "invalid_item" };
-
-    return createNew(ctx, studentId, name?.trim() || template.name, templateId, template.body);
+    return openDraft(ctx, studentId, async (txCtx) => {
+      const template = await adapter.template(txCtx, templateId);
+      if (!template) return NOT_FOUND;
+      if (!(await adapter.allVisible(txCtx, template.body))) {
+        return { ok: false, reason: "invalid_item" };
+      }
+      return insertNew(
+        txCtx,
+        studentId,
+        name?.trim() || template.name,
+        templateId,
+        template.body,
+      );
+    });
   }
 
-  async function editActive(ctx: TenantContext, studentId: string): Promise<PrescriptionWriteResult> {
-    const blocked = await openDraftGuard(ctx, studentId);
-    if (blocked) return blocked;
-
-    const [active] = await ctx.db
-      .select({ id: t.parent.id })
-      .from(t.parent)
-      .where(and(ownedBy(ctx, studentId), eq(t.parent.status, "active")));
-    if (!active) return { ok: false, reason: "no_active" };
-
-    const latest = await latestPublished(ctx, active.id);
-    const [version] = await ctx.db
-      .insert(t.version)
-      .values(adapter.newVersion(active.id, latest ? adapter.bodyOf(latest) : adapter.blank))
-      .returning({ id: t.version.id });
-    return { ok: true, prescriptionId: active.id, versionId: version.id };
+  function editActive(
+    ctx: TenantContext,
+    studentId: string,
+  ): Promise<PrescriptionWriteResult> {
+    return openDraft(ctx, studentId, async (txCtx) => {
+      const activeId = await findActiveId(txCtx, studentId);
+      if (!activeId) return { ok: false, reason: "no_active" };
+      const latest = await latestPublished(txCtx, activeId);
+      const versionId = await insertVersion(
+        txCtx,
+        activeId,
+        latest ? adapter.fromStored(latest) : adapter.blank,
+      );
+      return { ok: true, prescriptionId: activeId, versionId };
+    });
   }
 
-  async function saveDraft(
+  async function overwriteDraft(
+    txCtx: TenantContext,
+    draft: NonNullable<Awaited<ReturnType<typeof findDraft>>>,
+    name: string,
+    body: B,
+  ): Promise<DraftWriteResult> {
+    const now = new Date();
+    await txCtx.db
+      .update(t.parent)
+      .set({ name, updatedAt: now })
+      .where(eq(t.parent.id, draft.parent.id));
+    await txCtx.db
+      .update(t.version)
+      .set({ ...body, updatedAt: now })
+      .where(eq(t.version.id, draft.version.id));
+    return {
+      ok: true,
+      prescriptionId: draft.parent.id,
+      versionId: draft.version.id,
+    };
+  }
+
+  function saveDraft(
     ctx: TenantContext,
     studentId: string,
     input: Input,
-  ): Promise<PrescriptionWriteResult> {
-    const draft = await findDraft(ctx, studentId);
-    if (!draft) return { ok: false, reason: "not_found" };
-
-    const body = adapter.body(input);
-    if (!(await adapter.allVisible(ctx, body))) return { ok: false, reason: "invalid_item" };
-
-    await withTransaction(ctx, async (txCtx) => {
-      await txCtx.db
-        .update(t.parent)
-        .set({ name: input.name, updatedAt: new Date() })
-        .where(eq(t.parent.id, draft.parent.id));
-      await txCtx.db
-        .update(t.version)
-        .set({ ...body, updatedAt: new Date() })
-        .where(eq(t.version.id, draft.version.id));
-    });
-    return { ok: true, prescriptionId: draft.parent.id, versionId: draft.version.id };
-  }
-
-  async function discardDraft(ctx: TenantContext, studentId: string): Promise<boolean> {
-    const draft = await findDraft(ctx, studentId);
-    if (!draft) return false;
-
-    await withTransaction(ctx, async (txCtx) => {
-      await txCtx.db.delete(t.version).where(eq(t.version.id, draft.version.id));
-      if (draft.parent.status === "draft") {
-        await txCtx.db.delete(t.parent).where(eq(t.parent.id, draft.parent.id));
+  ): Promise<DraftWriteResult> {
+    return underStudentLock(ctx, studentId, async (txCtx) => {
+      const draft = await findDraft(txCtx, studentId);
+      if (!draft) return NOT_FOUND;
+      const body = adapter.fromInput(input);
+      if (!(await adapter.allVisible(txCtx, body))) {
+        return { ok: false, reason: "invalid_item" };
       }
+      return overwriteDraft(txCtx, draft, input.name, body);
     });
-    return true;
   }
 
-  async function publishDraft(
+  function writeDraft(
+    ctx: TenantContext,
+    studentId: string,
+    input: Input,
+  ): Promise<DraftWriteResult> {
+    return underStudentLock(ctx, studentId, async (txCtx) => {
+      const body = adapter.fromInput(input);
+      if (!(await adapter.allVisible(txCtx, body))) {
+        return { ok: false, reason: "invalid_item" };
+      }
+      const draft = await findDraft(txCtx, studentId);
+      return draft
+        ? overwriteDraft(txCtx, draft, input.name, body)
+        : insertNew(txCtx, studentId, input.name, null, body);
+    });
+  }
+
+  async function deleteDraft(
+    txCtx: TenantContext,
+    draft: NonNullable<Awaited<ReturnType<typeof findDraft>>>,
+  ): Promise<void> {
+    await txCtx.db.delete(t.version).where(eq(t.version.id, draft.version.id));
+    if (draft.parent.status === "draft") {
+      await txCtx.db.delete(t.parent).where(eq(t.parent.id, draft.parent.id));
+    }
+  }
+
+  function discardDraft(
+    ctx: TenantContext,
+    studentId: string,
+  ): Promise<DiscardDraftResult> {
+    return underStudentLock(ctx, studentId, async (txCtx) => {
+      const draft = await findDraft(txCtx, studentId);
+      if (!draft) return NOT_FOUND;
+      await deleteDraft(txCtx, draft);
+      return { ok: true };
+    });
+  }
+
+  function publishDraft(
     ctx: TenantContext,
     studentId: string,
     input: Input,
   ): Promise<PrescriptionPublishResult> {
-    const draft = await findDraft(ctx, studentId);
-    if (!draft) return { ok: false, reason: "not_found" };
+    return underStudentLock(ctx, studentId, async (txCtx) => {
+      const draft = await findDraft(txCtx, studentId);
+      if (!draft) return NOT_FOUND;
 
-    const body = adapter.body(input);
-    if (!(await adapter.allVisible(ctx, body))) return { ok: false, reason: "invalid_item" };
-    if (!adapter.hasItems(body)) return { ok: false, reason: "empty" };
+      const body = adapter.fromInput(input);
+      if (!(await adapter.allVisible(txCtx, body))) {
+        return { ok: false, reason: "invalid_item" };
+      }
+      if (!adapter.hasItems(body)) return { ok: false, reason: "empty" };
 
-    const previous = await latestPublished(ctx, draft.parent.id);
-    if (
-      previous &&
-      !adapter.changed(
-        { ...body, name: input.name },
-        { ...adapter.bodyOf(previous), name: draft.parent.name },
-      )
-    ) {
-      await discardDraft(ctx, studentId);
-      return { ok: true, prescriptionId: draft.parent.id, version: previous.version!, unchanged: true };
-    }
+      const previous = await latestPublished(txCtx, draft.parent.id);
+      if (
+        previous &&
+        !adapter.changed(
+          { ...body, name: input.name },
+          { ...adapter.fromStored(previous), name: draft.parent.name },
+        )
+      ) {
+        await deleteDraft(txCtx, draft);
+        return {
+          ok: true,
+          prescriptionId: draft.parent.id,
+          version: previous.version,
+          unchanged: true,
+        };
+      }
 
-    return withTransaction(ctx, async (txCtx) => {
       const [{ highest }] = await txCtx.db
         .select({ highest: max(t.version.version) })
         .from(t.version)
@@ -412,33 +546,39 @@ export function createPrescriptionLifecycle<
       const now = new Date();
 
       await txCtx.db
-        .update(t.parent)
-        .set({ name: input.name, updatedAt: now })
-        .where(eq(t.parent.id, draft.parent.id));
-      await txCtx.db
         .update(t.version)
         .set({
           ...body,
           status: "published",
           version,
           publishedAt: now,
-          publishedBy: ctx.userId,
+          publishedBy: txCtx.userId,
           updatedAt: now,
         })
         .where(eq(t.version.id, draft.version.id));
 
-      if (draft.parent.status === "draft") {
+      const isNew = draft.parent.status === "draft";
+      if (isNew) {
         await txCtx.db
           .update(t.parent)
           .set({ status: "archived", updatedAt: now })
-          .where(and(ownedBy(ctx, studentId), eq(t.parent.status, "active")));
-        await txCtx.db
-          .update(t.parent)
-          .set({ status: "active", updatedAt: now })
-          .where(eq(t.parent.id, draft.parent.id));
+          .where(and(ownedBy(txCtx, studentId), eq(t.parent.status, "active")));
       }
+      await txCtx.db
+        .update(t.parent)
+        .set({
+          name: input.name,
+          updatedAt: now,
+          ...(isNew ? { status: "active" as const } : {}),
+        })
+        .where(eq(t.parent.id, draft.parent.id));
 
-      return { ok: true, prescriptionId: draft.parent.id, version, unchanged: false };
+      return {
+        ok: true,
+        prescriptionId: draft.parent.id,
+        version,
+        unchanged: false,
+      };
     });
   }
 
@@ -449,58 +589,75 @@ export function createPrescriptionLifecycle<
   ): Promise<SaveAsTemplateResult> {
     let sourceVersionId = versionId;
     if (!sourceVersionId) {
-      const [active] = await ctx.db
-        .select({ id: t.parent.id })
-        .from(t.parent)
-        .where(and(ownedBy(ctx, studentId), eq(t.parent.status, "active")));
-      sourceVersionId = active ? (await latestPublished(ctx, active.id))?.id : undefined;
+      const activeId = await findActiveId(ctx, studentId);
+      sourceVersionId = activeId
+        ? (await latestPublished(ctx, activeId))?.id
+        : undefined;
     }
-    const source = sourceVersionId ? await readPublished(ctx, studentId, sourceVersionId) : null;
-    if (!source) return { ok: false, reason: "not_found" };
+    const source = sourceVersionId
+      ? await getVersion(ctx, studentId, sourceVersionId)
+      : null;
+    if (!source) return NOT_FOUND;
 
-    const id = await adapter.saveAsTemplate(ctx, source.name, source.content);
+    const id = await adapter.saveAsTemplate(ctx, source.name, source);
     return id ? { ok: true, id } : { ok: false, reason: "invalid_item" };
   }
 
-  async function deleteVersion(
+  function deleteVersion(
     ctx: TenantContext,
     studentId: string,
     versionId: string,
   ): Promise<DeleteVersionResult> {
-    const row = await findPublished(ctx, studentId, versionId);
-    if (!row) return { ok: false, reason: "not_found" };
+    return underStudentLock(ctx, studentId, async (txCtx) => {
+      const row = await findPublished(txCtx, studentId, versionId);
+      if (!row) return NOT_FOUND;
 
-    const siblings = await ctx.db
-      .select({ id: t.version.id, version: t.version.version, status: t.version.status })
-      .from(t.version)
-      .where(eq(t.parentId, row.parent.id));
+      const siblings = await txCtx.db
+        .select({
+          id: t.version.id,
+          version: t.version.version,
+          status: t.version.status,
+        })
+        .from(t.version)
+        .where(eq(t.parentId, row.parent.id));
 
-    const newestPublished = siblings
-      .filter((v) => v.status === "published")
-      .reduce((highest, v) => Math.max(highest, v.version ?? 0), 0);
-    if (row.parent.status === "active" && (row.version.version ?? 0) === newestPublished) {
-      return { ok: false, reason: "current" };
-    }
+      const newestPublished = siblings
+        .filter((v) => v.status === "published")
+        .reduce((highest, v) => Math.max(highest, v.version ?? 0), 0);
+      if (
+        row.parent.status === "active" &&
+        row.version.version === newestPublished
+      ) {
+        return { ok: false, reason: "current" };
+      }
 
-    const lastOne = siblings.every((v) => v.id === versionId);
-    await withTransaction(ctx, async (txCtx) => {
+      const lastOne = siblings.every((v) => v.id === versionId);
       await txCtx.db.delete(t.version).where(eq(t.version.id, versionId));
-      if (lastOne) await txCtx.db.delete(t.parent).where(eq(t.parent.id, row.parent.id));
+      if (lastOne) {
+        await txCtx.db.delete(t.parent).where(eq(t.parent.id, row.parent.id));
+      }
+      return { ok: true, deletedPrescription: lastOne };
     });
-    return { ok: true, deletedPrescription: lastOne };
   }
 
   return {
     getState,
     getVersion,
-    readPublished,
     createBlankDraft,
     createFromTemplate,
     editActive,
     saveDraft,
+    writeDraft,
     publishDraft,
     discardDraft,
     saveAsTemplate,
     deleteVersion,
   };
 }
+
+export type PrescriptionLifecycle<
+  Input extends { name: string },
+  C extends object,
+> = ReturnType<
+  typeof createPrescriptionLifecycle<PrescriptionTables, object, Input, C>
+>;

@@ -1,27 +1,17 @@
 import { NextResponse } from "next/server";
 
-import { apiError, isUuid, notFound } from "@/server/api";
+import { apiError, appOrigin, idParams } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 import { sendAnamnesisInvite } from "@/server/onboarding";
 
-/**
- * (Re)sends the WhatsApp anamnese fill link for a student — the same message
- * registration sends. The profile Anamnese card's "Reenviar" action hits this
- * (e.g. the number was wrong at registration, or the link was lost). Only useful
- * while the anamnese is still pending; a completed one has nothing to fill.
- * Coach-only, tenant-scoped.
- */
-
-type Params = { params: Promise<{ id: string }> };
-
-export const POST = withCoach<Params>(
+export const POST = withCoach(
   "anamnesis.invite",
-  async (request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound();
+  { params: idParams },
+  async ({ request, ctx, params }) => {
+    const { id } = params;
 
-    const base = process.env.BETTER_AUTH_URL ?? new URL(request.url).origin;
+    const base = appOrigin(request);
     const result = await sendAnamnesisInvite(ctx, id, base);
     if (!result.ok) {
       if (result.reason === "no_phone") {

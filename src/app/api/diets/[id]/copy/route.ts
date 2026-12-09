@@ -1,28 +1,15 @@
 import { NextResponse } from "next/server";
 
 import { diets } from "@/server/dal";
-import {
-  apiError,
-  isUuid,
-  notFound,
-} from "@/server/api";
+import { apiError, idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 
-/**
- * Creates an exact copy of a diet (a base template or the clinic's own) as a new
- * clinic-owned diet named "<name> (cópia)". Coach-only; the DAL scopes the
- * source read by visibility and stamps the copy's `clinicId`/`coachId` from the
- * session. There is no request body — the copy is built server-side from the
- * source, so only the `id` param is validated.
- */
-type Params = { params: Promise<{ id: string }> };
-
-export const POST = withCoach<Params>(
+export const POST = withCoach(
   "diets.copy",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Dieta não encontrada.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const result = await diets.copyDiet(ctx, id);
     if (!result.ok) {

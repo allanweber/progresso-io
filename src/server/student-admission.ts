@@ -1,34 +1,56 @@
 import "server-only";
 
-import type { Student } from "@/db/schema";
+import type { Student, StudentStatus } from "@/db/schema";
 import {
-  importRequestSchema,
   validateImportRows,
   type ImportField,
+  type ImportRequest,
   type SkippedImportRow,
 } from "@/lib/student-import";
 import {
-  acceptsAbsentProfile,
-  makeStudentFormSchema,
-  makeStudentRegistrationSchema,
-  studentStatusSchema,
+  missingOnlineContact,
+  type OnlineContact,
+  type StudentAdmitBody,
+  type StudentUpdateBody,
 } from "@/lib/students";
-import type { z } from "@/lib/validation";
-import { plans, studentAnamneses, students } from "@/server/dal";
+import type { FieldErrors } from "@/lib/validation";
+import { clinics, plans, studentAnamneses, students } from "@/server/dal";
 import type { Entitlements } from "@/server/dal/plans";
 import { withTransaction } from "@/server/dal/transaction";
+import { logger } from "@/server/observability";
 import type { TenantContext } from "@/server/tenant";
 
-type Invalid = { ok: false; reason: "invalid"; error: z.ZodError };
-type DuplicateContact = { ok: false; reason: "duplicate-contact"; field: "email" | "phone" };
-type AtCap = { ok: false; reason: "at-cap"; limit: number; adding: number; remaining: number };
-type NotFound = { ok: false; reason: "not-found" };
-type AnamnesisMissing = { ok: false; reason: "anamnesis-not-found" };
-type ArchiveNotAllowed = { ok: false; reason: "archive-not-allowed" };
-type InvalidRow = { ok: false; reason: "invalid-row"; line: number; field: ImportField; message: string };
+type ContactRequired = {
+  ok: false;
+  reason: "contact_required";
+  fields: FieldErrors;
+};
+type DuplicateContact = {
+  ok: false;
+  reason: "duplicate_contact";
+  field: "email" | "phone";
+};
+type AtCap = {
+  ok: false;
+  reason: "at_cap";
+  action: "admit" | "setStatus" | "importMany";
+  limit: number;
+  adding: number;
+  remaining: number;
+};
+type NotFound = { ok: false; reason: "not_found" };
+type AnamnesisMissing = { ok: false; reason: "anamnesis_not_found" };
+type ArchiveNotAllowed = { ok: false; reason: "archive_not_allowed" };
+type InvalidRow = {
+  ok: false;
+  reason: "invalid_row";
+  line: number;
+  field: ImportField;
+  message: string;
+};
 
 export type AdmissionFailure =
-  | Invalid
+  | ContactRequired
   | DuplicateContact
   | AtCap
   | NotFound
@@ -38,38 +60,82 @@ export type AdmissionFailure =
 
 export type AdmitResult =
   | { ok: true; student: Student; anamnesisId: string | null }
-  | Invalid
+  | ContactRequired
   | DuplicateContact
   | AtCap
   | AnamnesisMissing;
 
-export type UpdateResult = { ok: true; student: Student } | Invalid | DuplicateContact | NotFound;
+export type UpdateResult =
+  | { ok: true; student: Student }
+  | ContactRequired
+  | DuplicateContact
+  | NotFound;
 
 export type SetStatusResult =
   | { ok: true; student: Student }
-  | Invalid
   | AtCap
   | NotFound
   | ArchiveNotAllowed;
 
 export type ImportManyResult =
   | { ok: true; imported: Student[]; skipped: SkippedImportRow[] }
-  | Invalid
   | InvalidRow
   | AtCap;
 
 class AnamnesisNotFound extends Error {}
 
+function underCapLock<R>(
+  ctx: TenantContext,
+  run: (txCtx: TenantContext) => Promise<R>,
+): Promise<R> {
+  return withTransaction(ctx, async (txCtx) => {
+    await clinics.lockClinic(txCtx);
+    return run(txCtx);
+  });
+}
+
 function ownerCoachId(ctx: TenantContext): string | null {
   return ctx.role === "coach" ? ctx.userId : null;
 }
 
-async function capFor(ctx: TenantContext, limits: Entitlements, adding: number): Promise<AtCap | null> {
+async function capFor(
+  ctx: TenantContext,
+  limits: Entitlements,
+  adding: number,
+  action: AtCap["action"],
+): Promise<AtCap | null> {
   const limit = limits.maxStudents;
   if (limit === null) return null;
   const count = await students.countStudents(ctx);
   if (count + adding <= limit) return null;
-  return { ok: false, reason: "at-cap", limit, adding, remaining: Math.max(0, limit - count) };
+  return {
+    ok: false,
+    reason: "at_cap",
+    action,
+    limit,
+    adding,
+    remaining: Math.max(0, limit - count),
+  };
+}
+
+function capBlocked(atCap: AtCap): AtCap {
+  logger.info("student.cap_blocked", {
+    action: atCap.action,
+    limit: atCap.limit,
+    adding: atCap.adding,
+    remaining: atCap.remaining,
+  });
+  return atCap;
+}
+
+function contactRequired(
+  limits: Entitlements,
+  contact: OnlineContact,
+): ContactRequired | null {
+  if (!limits.whatsapp) return null;
+  const fields = missingOnlineContact(contact);
+  if (Object.keys(fields).length === 0) return null;
+  return { ok: false, reason: "contact_required", fields };
 }
 
 async function contactClash(
@@ -79,29 +145,34 @@ async function contactClash(
 ): Promise<DuplicateContact | null> {
   if (contact.email) {
     const clash = await students.findStudentByEmail(ctx, contact.email);
-    if (clash && clash.id !== self) return { ok: false, reason: "duplicate-contact", field: "email" };
+    if (clash && clash.id !== self) {
+      return { ok: false, reason: "duplicate_contact", field: "email" };
+    }
   }
   if (contact.phone) {
     const clash = await students.findStudentByPhone(ctx, contact.phone);
-    if (clash && clash.id !== self) return { ok: false, reason: "duplicate-contact", field: "phone" };
+    if (clash && clash.id !== self) {
+      return { ok: false, reason: "duplicate_contact", field: "phone" };
+    }
   }
   return null;
 }
 
-export async function admit(ctx: TenantContext, body: unknown): Promise<AdmitResult> {
+export async function admit(
+  ctx: TenantContext,
+  data: StudentAdmitBody,
+): Promise<AdmitResult> {
   const limits = await plans.getEntitlements(ctx);
-  const parsed = acceptsAbsentProfile(makeStudentRegistrationSchema(limits.whatsapp)).safeParse(body);
-  if (!parsed.success) return { ok: false, reason: "invalid", error: parsed.error };
-  const data = parsed.data;
+  const missing = contactRequired(limits, data);
+  if (missing) return missing;
 
   const clash = await contactClash(ctx, data);
   if (clash) return clash;
 
-  const atCap = await capFor(ctx, limits, 1);
-  if (atCap) return atCap;
-
   try {
-    const student = await withTransaction(ctx, async (txCtx) => {
+    return await underCapLock(ctx, async (txCtx): Promise<AdmitResult> => {
+      const atCap = await capFor(txCtx, limits, 1, "admit");
+      if (atCap) return capBlocked(atCap);
       const created = await students.createStudent(txCtx, {
         firstName: data.firstName,
         lastName: data.lastName,
@@ -114,62 +185,79 @@ export async function admit(ctx: TenantContext, body: unknown): Promise<AdmitRes
         coachId: ownerCoachId(ctx),
       });
       if (data.anamnesisId) {
-        const assigned = await studentAnamneses.assignAnamnesis(txCtx, created.id, data.anamnesisId);
+        const assigned = await studentAnamneses.assignAnamnesis(
+          txCtx,
+          created.id,
+          data.anamnesisId,
+        );
         if (!assigned.ok) throw new AnamnesisNotFound();
       }
-      return created;
+      return { ok: true, student: created, anamnesisId: data.anamnesisId };
     });
-    return { ok: true, student, anamnesisId: data.anamnesisId };
   } catch (error) {
-    if (error instanceof AnamnesisNotFound) return { ok: false, reason: "anamnesis-not-found" };
+    if (error instanceof AnamnesisNotFound) {
+      return { ok: false, reason: "anamnesis_not_found" };
+    }
     throw error;
   }
 }
 
-export async function update(ctx: TenantContext, id: string, body: unknown): Promise<UpdateResult> {
-  const { whatsapp } = await plans.getEntitlements(ctx);
-  const parsed = acceptsAbsentProfile(makeStudentFormSchema(whatsapp)).safeParse(body);
-  if (!parsed.success) return { ok: false, reason: "invalid", error: parsed.error };
+export async function update(
+  ctx: TenantContext,
+  id: string,
+  data: StudentUpdateBody,
+): Promise<UpdateResult> {
+  const missing = contactRequired(await plans.getEntitlements(ctx), data);
+  if (missing) return missing;
 
-  const clash = await contactClash(ctx, parsed.data, id);
+  const clash = await contactClash(ctx, data, id);
   if (clash) return clash;
 
-  const student = await students.updateStudent(ctx, id, parsed.data);
-  if (!student) return { ok: false, reason: "not-found" };
+  const student = await students.updateStudent(ctx, id, data);
+  if (!student) return { ok: false, reason: "not_found" };
   return { ok: true, student };
 }
 
-export async function setStatus(ctx: TenantContext, id: string, body: unknown): Promise<SetStatusResult> {
-  const parsed = studentStatusSchema.safeParse(body);
-  if (!parsed.success) return { ok: false, reason: "invalid", error: parsed.error };
-  const { status } = parsed.data;
-
+export async function setStatus(
+  ctx: TenantContext,
+  id: string,
+  status: StudentStatus,
+): Promise<SetStatusResult> {
   const current = await students.getStudent(ctx, id);
-  if (!current) return { ok: false, reason: "not-found" };
+  if (!current) return { ok: false, reason: "not_found" };
 
   const limits = await plans.getEntitlements(ctx);
   const archiving = status === "archived" && current.status !== "archived";
   const reactivating = current.status === "archived" && status !== "archived";
-  if (archiving && !limits.archive) return { ok: false, reason: "archive-not-allowed" };
-  if (reactivating) {
-    const atCap = await capFor(ctx, limits, 1);
-    if (atCap) return atCap;
+  if (archiving && !limits.archive) {
+    return { ok: false, reason: "archive_not_allowed" };
   }
-
-  const student = await students.setStudentStatus(ctx, id, status);
-  if (!student) return { ok: false, reason: "not-found" };
-  return { ok: true, student };
+  const change = async (txCtx: TenantContext): Promise<SetStatusResult> => {
+    const student = await students.setStudentStatus(txCtx, id, status);
+    return student ? { ok: true, student } : { ok: false, reason: "not_found" };
+  };
+  if (!reactivating) return change(ctx);
+  return underCapLock(ctx, async (txCtx) => {
+    const atCap = await capFor(txCtx, limits, 1, "setStatus");
+    return atCap ? capBlocked(atCap) : change(txCtx);
+  });
 }
 
-export async function importMany(ctx: TenantContext, body: unknown): Promise<ImportManyResult> {
-  const parsed = importRequestSchema.safeParse(body);
-  if (!parsed.success) return { ok: false, reason: "invalid", error: parsed.error };
-
+export async function importMany(
+  ctx: TenantContext,
+  request: ImportRequest,
+): Promise<ImportManyResult> {
   const limits = await plans.getEntitlements(ctx);
-  const checked = validateImportRows(parsed.data.rows, limits.whatsapp);
+  const checked = validateImportRows(request.rows, limits.whatsapp);
   if (!checked.ok) {
     const { index, field, message } = checked.first;
-    return { ok: false, reason: "invalid-row", line: parsed.data.rows[index].line, field, message };
+    return {
+      ok: false,
+      reason: "invalid_row",
+      line: request.rows[index].line,
+      field,
+      message,
+    };
   }
   const rows = checked.rows;
 
@@ -192,21 +280,22 @@ export async function importMany(ctx: TenantContext, body: unknown): Promise<Imp
     return true;
   });
 
-  const atCap = await capFor(ctx, limits, fresh.length);
-  if (atCap) return atCap;
-
-  const imported = await students.createStudents(
-    ctx,
-    fresh.map((row) => ({
-      firstName: row.firstName,
-      lastName: row.lastName,
-      email: row.email,
-      phone: row.phone,
-      sex: row.sex,
-      birthDate: row.birthDate,
-      modality: row.modality,
-      coachId: ownerCoachId(ctx),
-    })),
-  );
-  return { ok: true, imported, skipped };
+  return underCapLock(ctx, async (txCtx): Promise<ImportManyResult> => {
+    const atCap = await capFor(txCtx, limits, fresh.length, "importMany");
+    if (atCap) return capBlocked(atCap);
+    const imported = await students.createStudents(
+      txCtx,
+      fresh.map((row) => ({
+        firstName: row.firstName,
+        lastName: row.lastName,
+        email: row.email,
+        phone: row.phone,
+        sex: row.sex,
+        birthDate: row.birthDate,
+        modality: row.modality,
+        coachId: ownerCoachId(ctx),
+      })),
+    );
+    return { ok: true, imported, skipped };
+  });
 }

@@ -8,6 +8,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { AnamnesisFillForm } from "@/components/anamneses/anamnesis-fill-form";
 import { Button } from "@/components/ui/button";
+import { studentKeys } from "@/lib/student-queries";
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { validateAnswers } from "@/lib/anamneses";
 import type {
@@ -32,7 +33,7 @@ export default function CoachFillAnamnesisPage() {
   const formRef = useRef<HTMLFormElement>(null);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["student-anamnesis", id],
+    queryKey: studentKeys.anamnesis(id),
     queryFn: () =>
       apiFetch<{ anamnesis: StudentAnamnesisDto | null }>(
         `/api/students/${id}/anamnesis`,
@@ -48,8 +49,8 @@ export default function CoachFillAnamnesisPage() {
         { method: "PUT", body: JSON.stringify({ answers }) },
       ),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["student-anamnesis", id] });
-      queryClient.invalidateQueries({ queryKey: ["student", id] });
+      queryClient.invalidateQueries({ queryKey: studentKeys.anamnesis(id) });
+      queryClient.invalidateQueries({ queryKey: studentKeys.detail(id) });
       router.push(`/coach/students/${id}`);
       router.refresh();
     },

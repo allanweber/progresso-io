@@ -1,20 +1,12 @@
 import { aiWorkoutGenerateSchema } from "@/lib/ai-programs";
+import { idParams } from "@/server/api";
 import { generateWorkout } from "@/server/ai/generate";
-import { handleGenerate } from "@/server/ai/route-handler";
+import { generateResponse } from "@/server/ai/route-handler";
 import { withCoach } from "@/server/guard";
 
-/**
- * "Gerar treino com IA" — drafts a workout for the student from the platform
- * exercise catalog and saves it as an **unpublished draft** the coach reviews.
- *
- * Synchronous: the coach is watching a progress state, and the audit row makes
- * promotion to a polled job additive rather than a rewrite if a platform
- * timeout ever forces it. Gates, statuses and copy live in `handleGenerate`.
- */
-type Params = { params: Promise<{ id: string }> };
-
-export const POST = withCoach<Params>(
+export const POST = withCoach(
   "student-workout.generate",
-  (request, ctx, { params }) =>
-    handleGenerate(request, ctx, params, aiWorkoutGenerateSchema, generateWorkout),
+  { params: idParams, body: aiWorkoutGenerateSchema },
+  async ({ ctx, params, body }) =>
+    generateResponse(params.id, await generateWorkout(ctx, params.id, body)),
 );

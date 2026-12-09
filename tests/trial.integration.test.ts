@@ -194,7 +194,7 @@ describe("expiry", () => {
     await setTrial(new Date(Date.now() - 1000));
 
     // Over the cap now — but nothing was removed, and the roster still reads.
-    expect(await plans.getStudentLimit(ctx)).toBe(3);
+    expect((await plans.getEntitlements(ctx)).maxStudents).toBe(3);
     expect(await studentsDal.countStudents(ctx)).toBe(6);
     const roster = await studentsDal.listStudents(ctx);
     expect(roster.filter((s) => s.status === "active")).toHaveLength(6);
@@ -234,7 +234,7 @@ describe("paid plans", () => {
       .where(eq(schema.clinic.id, ctx.clinicId));
 
     // An admin who capped this clinic meant it, trial or not.
-    expect(await plans.getStudentLimit(ctx)).toBe(5);
+    expect((await plans.getEntitlements(ctx)).maxStudents).toBe(5);
 
     await db
       .update(schema.clinic)

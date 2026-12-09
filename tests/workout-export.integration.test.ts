@@ -174,16 +174,16 @@ beforeAll(async () => {
     })
     .returning({ id: schema.student.id });
   studentId = student.id;
-  const draft = await studentWorkouts.createFromTemplate(ctxA, studentId, workoutId);
+  const draft = await studentWorkouts.lifecycle.createFromTemplate(ctxA, studentId, workoutId);
   if (!draft.ok) throw new Error("student draft not created");
   const template = await workouts.getWorkout(ctxA, workoutId);
-  const published = await studentWorkouts.publishDraft(
+  const published = await studentWorkouts.lifecycle.publishDraft(
     ctxA,
     studentId,
     detailToWriteInput(template!.name, template!.notes, template!.cardio, template!.sessions),
   );
   if (!published.ok) throw new Error("student workout not published");
-  const state = await studentWorkouts.getStudentWorkoutState(ctxA, studentId);
+  const state = await studentWorkouts.lifecycle.getState(ctxA, studentId);
   studentVersionId = state!.current!.versionId;
 });
 

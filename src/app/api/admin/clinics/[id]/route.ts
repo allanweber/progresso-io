@@ -10,12 +10,11 @@ import {
   PLAN_META,
 } from "@/lib/plans";
 import { admin, billing } from "@/server/dal";
-import { isUuid, notFound } from "@/server/api";
+import { idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withAdmin } from "@/server/guard";
 import { deleteCheckinPhotos } from "@/server/r2";
 
-/** Maps the DAL limits row into the client DTO (adds the plan display name). */
 function toLimitsDto(
   plan: Plan,
   row: Awaited<ReturnType<typeof admin.getClinicLimits>>,
@@ -39,18 +38,11 @@ function toLimitsDto(
   };
 }
 
-type Params = { params: Promise<{ id: string }> };
-
-/**
- * The per-clinic admin detail payload: the clinic (identity + owner + counts +
- * current plan), its plan-change history (audit trail), and its invoices (the
- * manual billing ledger, with derived totals). Admin-only, cross-tenant.
- */
-export const GET = withAdmin<Params>(
+export const GET = withAdmin(
   "admin.clinics.detail",
-  async (_request, _session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Clínica não encontrada.");
+  { params: idParams },
+  async ({ params }) => {
+    const { id } = params;
 
     const clinic = await admin.getClinicAdminRow(db, id);
     if (!clinic) return notFound("Clínica não encontrada.");
@@ -65,24 +57,15 @@ export const GET = withAdmin<Params>(
   },
 );
 
-/**
- * Hard-delete a clinic — the whole tenant. Permanently removes the clinic and
- * everything scoped to it (students, invitations, diets, workouts, anamneses, the
- * clinic's own foods/exercises, notifications) plus its user accounts (coaches +
- * activated alunos) with their sessions and credentials. Irreversible and
- * cross-tenant, so it's admin-only. See {@link admin.hardDeleteClinic}.
- */
-
-export const DELETE = withAdmin<Params>(
+export const DELETE = withAdmin(
   "admin.clinics.hardDelete",
-  async (_request, session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound();
+  { params: idParams },
+  async ({ session, params }) => {
+    const { id } = params;
 
     const result = await admin.hardDeleteClinic(db, id);
     if (!result.deleted) return notFound("Clínica não encontrada.");
 
-    // Irreversible + tenant-wide: an explicit audit line at warn level.
     logger.warn("clinic.hard_deleted", {
       clinicId: id,
       deletedUsers: result.deletedUsers,

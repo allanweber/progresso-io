@@ -1,7 +1,17 @@
 import type { DB } from "@/db";
-import { addDays, computeCheckinDue, FREQUENCY_DAYS, todayYmd, weekdayNameOf } from "@/lib/calendar";
+import {
+  addDays,
+  computeCheckinDue,
+  FREQUENCY_DAYS,
+  todayYmd,
+  weekdayNameOf,
+} from "@/lib/calendar";
 import { CHECKIN_PERIODO, type TemplateVars } from "@/lib/whatsapp-inbox";
-import { delivered, runForEligibleClinics } from "@/server/automation-runner";
+import {
+  delivered,
+  eachStudent,
+  runForWhatsappClinics,
+} from "@/server/automation-runner";
 import { students, whatsapp } from "@/server/dal";
 import { logger } from "@/server/observability";
 import type { TenantContext } from "@/server/tenant";
@@ -26,13 +36,13 @@ import type { TenantContext } from "@/server/tenant";
 async function notifyStudent(
   ctx: TenantContext,
   studentId: string,
-  key: string | Promise<string>,
+  key: string,
   vars: TemplateVars = {},
 ): Promise<void> {
   try {
-    await whatsapp.sendToStudent(ctx, studentId, { key: await key, vars });
+    await whatsapp.sendToStudent(ctx, studentId, { key, vars });
   } catch (error) {
-    logger.error("whatsapp.event_notify_failed", { err: error, studentId });
+    logger.error("whatsapp.event_notify_failed", { err: error, studentId, key });
   }
 }
 
@@ -54,14 +64,20 @@ export function notifyDietPublished(
 }
 
 /** Notifies the student a new workout was published (points them to the portal). */
-export function notifyWorkoutPublished(
+export async function notifyWorkoutPublished(
   ctx: TenantContext,
   studentId: string,
 ): Promise<void> {
-  const key = students
-    .getStudent(ctx, studentId)
-    .then((s) => (s?.usesOpenGym ? "workout_published_opengym" : "workout_published"));
-  return notifyStudent(ctx, studentId, key);
+  try {
+    const student = await students.getStudent(ctx, studentId);
+    await notifyStudent(
+      ctx,
+      studentId,
+      student?.usesOpenGym ? "workout_published_opengym" : "workout_published",
+    );
+  } catch (error) {
+    logger.error("whatsapp.event_notify_failed", { err: error, studentId });
+  }
 }
 
 /**
@@ -86,33 +102,43 @@ export async function runCheckinReminders(
 ): Promise<{ clinicsProcessed: number; remindersSent: number }> {
   let remindersSent = 0;
 
-  const clinicsProcessed = await runForEligibleClinics(
+  const clinicsProcessed = await runForWhatsappClinics(
     "checkin_reminder",
-    { database, checkinReminderOn: weekdayNameOf(today) },
+    {
+      database,
+      filter: { preferredDay: weekdayNameOf(today), whatsappReminder: true },
+    },
     async ({ ctx, frequency }) => {
-      const periodStart = new Date(`${addDays(today, -(FREQUENCY_DAYS[frequency] - 1))}T00:00:00Z`);
+      const periodStart = new Date(
+        `${addDays(today, -(FREQUENCY_DAYS[frequency] - 1))}T00:00:00Z`,
+      );
       const [roster, sends] = await Promise.all([
         students.listCheckinRoster(ctx),
         whatsapp.latestTemplateSends(ctx, ["checkin_reminder"]),
       ]);
 
-      for (const student of roster) {
+      await eachStudent("checkin_reminder", roster, async (student) => {
         const reminded = sends.get(student.id)?.get("checkin_reminder");
-        if (reminded && reminded >= periodStart) continue;
+        if (reminded && reminded >= periodStart) return;
         const due = computeCheckinDue({
           today,
           lastCheckinDate: student.lastCheckinDate,
           createdDate: todayYmd(student.createdAt),
           frequency,
         });
-        if (!due.overdue && due.date > today) continue;
+        if (!due.overdue && due.date > today) return;
 
         const result = await whatsapp.sendToStudent(ctx, student.id, {
           key: "checkin_reminder",
-          vars: { nome: student.firstName, periodo: CHECKIN_PERIODO[frequency] },
+          vars: {
+            nome: student.firstName,
+            periodo: CHECKIN_PERIODO[frequency],
+          },
         });
-        if (delivered("checkin_reminder", student.id, result)) remindersSent += 1;
-      }
+        if (delivered("checkin_reminder", student.id, result)) {
+          remindersSent += 1;
+        }
+      });
     },
   );
 

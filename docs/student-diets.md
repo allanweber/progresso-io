@@ -76,13 +76,15 @@ Every function takes a `TenantContext` and scopes by `ctx.clinicId` +
 
 - `hydrateStructure` — the core read helper: turns a stored `DietStructure` into
   a live `DietTree` (macros + catalog substitutes from the current catalog).
-- `getStudentDietState` — one read for the tab: the aluno-visible `current`
+- `lifecycle.getState` — one read for the tab: the aluno-visible `current`
   (active diet's latest published), the in-flight `draft`, and the `history`.
   `current`/`draft` trees are hydrated live.
-- `getStudentDietVersion` — a single published version, hydrated live (history).
+- `lifecycle.getVersion` — a single published version, hydrated live (history).
 - `createBlankDraft` / `createFromTemplate` — start a new diet (draft v1); the
   template copy reuses `getDiet` and stores its structure.
 - `editActive` — open a draft of the active diet (copies its stored structure).
+- `writeDraft` — write a full program into the draft in one transaction. If no
+  draft exists, it opens one. The AI generator uses it.
 - `saveDraft` — save the draft's structure/name/notes (foods validated visible).
 - `publishDraft` — save + number the version; a new diet's first publish archives
   the previous active one. Requires ≥ 1 item (`empty` otherwise).

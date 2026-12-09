@@ -8,22 +8,7 @@ import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 import { STARTER_CATALOG } from "@/server/starters/catalog";
 
-/**
- * State for the setup guide at `/onboarding`, read + stamped by that page via
- * TanStack Query. Coach-only; the tenant comes from the session.
- *
- * GET answers three questions in one round trip — the first request a
- * brand-new coach's browser makes, so it is deliberately one call rather than
- * four: what can be imported, what is already imported, and which of the two
- * Clínica steps this clinic gets. The guide pairs it with the existing
- * `/api/coach/settings` read, whose DTO it also writes back through.
- *
- * POST marks the guide done. It is the same call whether the coach finished or
- * skipped: a coach who said no is not asked again, and Configurações keeps the
- * way back in.
- */
-
-export const GET = withCoach("coach.onboarding.read", async (_request, ctx) => {
+export const GET = withCoach("coach.onboarding.read", async ({ ctx }) => {
   const clinic = await clinics.getClinic(ctx);
   if (!clinic) return notFound("Clínica não encontrada.");
 
@@ -33,13 +18,8 @@ export const GET = withCoach("coach.onboarding.read", async (_request, ctx) => {
     starters.listClinicStarterKeys(ctx.db, ctx.clinicId),
   ]);
 
-  // The Clínica branch is a capability, not a plan string: a Clínica sign-up
-  // trials Clínica limits while still stored as `free`, and the whole point of
-  // these two steps is to be usable during that evaluation.
   const teamCapable = owner && planSupportsTeam(limits.maxCoaches);
 
-  // Seats left to fill. A pending invite holds one, exactly as the team card
-  // counts them, so re-running the guide can't over-commit the plan's cap.
   let seatsAvailable = 0;
   if (teamCapable) {
     const [active, pending] = await Promise.all([
@@ -66,7 +46,7 @@ export const GET = withCoach("coach.onboarding.read", async (_request, ctx) => {
   } satisfies OnboardingStateDto);
 });
 
-export const POST = withCoach("coach.onboarding.complete", async (_request, ctx) => {
+export const POST = withCoach("coach.onboarding.complete", async ({ ctx }) => {
   const completedAt = await clinics.completeOnboarding(ctx);
   logger.info("coach.onboarding_completed", { clinicId: ctx.clinicId });
   return NextResponse.json({ completedAt: completedAt.toISOString() });

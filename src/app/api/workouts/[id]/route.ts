@@ -2,28 +2,15 @@ import { NextResponse } from "next/server";
 
 import { workoutFormSchema } from "@/lib/workouts";
 import { workouts } from "@/server/dal";
-import {
-  apiError,
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { apiError, idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 
-/**
- * A single workout: read its full tree, replace it, archive or unarchive it.
- * Reads see base templates + this clinic's own; every write only ever touches
- * the clinic's own workouts (the DAL scopes by `clinicId`). Coach-only.
- */
-type Params = { params: Promise<{ id: string }> };
-
-export const GET = withCoach<Params>(
+export const GET = withCoach(
   "workouts.detail",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Treino não encontrado.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const workout = await workouts.getWorkout(ctx, id);
     if (!workout) return notFound("Treino não encontrado.");
@@ -31,19 +18,13 @@ export const GET = withCoach<Params>(
   },
 );
 
-export const PUT = withCoach<Params>(
+export const PUT = withCoach(
   "workouts.update",
-  async (request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Treino não encontrado.");
+  { params: idParams, body: workoutFormSchema },
+  async ({ ctx, params, body }) => {
+    const { id } = params;
 
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = workoutFormSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
-
-    const result = await workouts.updateWorkout(ctx, id, parsed.data);
+    const result = await workouts.updateWorkout(ctx, id, body);
     if (!result.ok) {
       if (result.reason === "invalid_exercise") {
         return apiError("Um dos exercícios selecionados é inválido.", 422);
@@ -55,11 +36,11 @@ export const PUT = withCoach<Params>(
   },
 );
 
-export const DELETE = withCoach<Params>(
+export const DELETE = withCoach(
   "workouts.archive",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Treino não encontrado.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const ok = await workouts.archiveWorkout(ctx, id);
     if (!ok) return notFound("Treino não encontrado ou não editável.");
@@ -68,11 +49,11 @@ export const DELETE = withCoach<Params>(
   },
 );
 
-export const PATCH = withCoach<Params>(
+export const PATCH = withCoach(
   "workouts.unarchive",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Treino não encontrado.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const ok = await workouts.unarchiveWorkout(ctx, id);
     if (!ok) return notFound("Treino não encontrado ou não editável.");

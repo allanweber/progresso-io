@@ -127,7 +127,7 @@ describe("student archive capability + hard delete", () => {
       whatsappOverride: null,
       archiveOverride: false,
     });
-    expect(await plans.canArchiveStudents(ctx)).toBe(false);
+    expect((await plans.getEntitlements(ctx)).archive).toBe(false);
 
     await admin.updateClinicLimits(h, ctx.clinicId, {
       maxStudentsOverride: null,
@@ -135,7 +135,7 @@ describe("student archive capability + hard delete", () => {
       whatsappOverride: null,
       archiveOverride: null,
     });
-    expect(await plans.canArchiveStudents(ctx)).toBe(true); // back to plan default
+    expect((await plans.getEntitlements(ctx)).archive).toBe(true); // back to plan default
   });
 
   it("hard-deletes a student, scoped to the clinic", async () => {

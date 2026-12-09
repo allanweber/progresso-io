@@ -1,75 +1,55 @@
 import { NextResponse } from "next/server";
 
-import { toStudentDto } from "@/lib/students";
+import type { StudentStatus } from "@/db/schema";
+import {
+  studentStatusSchema,
+  studentUpdateBodySchema,
+  toStudentDto,
+} from "@/lib/students";
 import { students } from "@/server/dal";
-import { isUuid, notFound, readJson } from "@/server/api";
+import { idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 import { setStatus, update } from "@/server/student-admission";
 import { admissionFailure } from "@/server/student-admission-response";
 import type { TenantContext } from "@/server/tenant";
 
-/**
- * A single student: read (profile), edit (PUT — same schema/form as create),
- * lifecycle change (PATCH status) and soft-archive (DELETE). All tenant-scoped.
- */
-
-type Params = { params: Promise<{ id: string }> };
-
-export const GET = withCoach<Params>(
+export const GET = withCoach(
   "students.get",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound();
-
-    const student = await students.getStudentRoster(ctx, id);
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const student = await students.getStudentRoster(ctx, params.id);
     if (!student) return notFound("Aluno não encontrado.");
     return NextResponse.json({ student: toStudentDto(student) });
   },
 );
 
-export const PUT = withCoach<Params>(
+export const PUT = withCoach(
   "students.update",
-  async (request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound();
-
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const result = await update(ctx, id, body.data);
-    if (!result.ok) return admissionFailure(result, "update");
-    logger.info("student.updated", { studentId: id });
+  { params: idParams, body: studentUpdateBodySchema },
+  async ({ ctx, params, body }) => {
+    const result = await update(ctx, params.id, body);
+    if (!result.ok) return admissionFailure(result);
+    logger.info("student.updated", { studentId: params.id });
     return NextResponse.json({ student: toStudentDto(result.student) });
   },
 );
 
-async function changeStatus(ctx: TenantContext, id: string, body: unknown) {
-  const result = await setStatus(ctx, id, body);
-  if (!result.ok) return admissionFailure(result, "setStatus");
+async function changeStatus(ctx: TenantContext, id: string, status: StudentStatus) {
+  const result = await setStatus(ctx, id, status);
+  if (!result.ok) return admissionFailure(result);
   logger.info("student.status_changed", { studentId: id, status: result.student.status });
   return NextResponse.json({ student: toStudentDto(result.student) });
 }
 
-export const PATCH = withCoach<Params>(
+export const PATCH = withCoach(
   "students.setStatus",
-  async (request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound();
-
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    return changeStatus(ctx, id, body.data);
-  },
+  { params: idParams, body: studentStatusSchema },
+  ({ ctx, params, body }) => changeStatus(ctx, params.id, body.status),
 );
 
-export const DELETE = withCoach<Params>(
+export const DELETE = withCoach(
   "students.archive",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound();
-
-    return changeStatus(ctx, id, { status: "archived" });
-  },
+  { params: idParams },
+  ({ ctx, params }) => changeStatus(ctx, params.id, "archived"),
 );

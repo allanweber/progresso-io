@@ -7,14 +7,9 @@
 
 import type { FeedbackFrequency, Weekday } from "@/db/schema";
 import { z } from "@/lib/validation";
-import type {
-  StudentDietHistoryDto,
-  StudentDietPublishedDto,
-} from "@/lib/student-diets";
-import type {
-  StudentWorkoutHistoryDto,
-  StudentWorkoutPublishedDto,
-} from "@/lib/student-workouts";
+import type { PrescriptionHistoryDto } from "@/lib/prescriptions";
+import type { StudentDietPublishedDto } from "@/lib/student-diets";
+import type { StudentWorkoutPublishedDto } from "@/lib/student-workouts";
 
 /** The aluno's header/sidebar identity, shown on every tab of the portal. */
 export type AlunoProfileDto = {
@@ -57,7 +52,7 @@ export const photoConsentSchema = z.object({
  */
 export type MyDietStateDto = {
   current: StudentDietPublishedDto | null;
-  history: StudentDietHistoryDto[];
+  history: PrescriptionHistoryDto[];
 };
 
 /**
@@ -67,6 +62,6 @@ export type MyDietStateDto = {
  */
 export type MyWorkoutStateDto = {
   current: StudentWorkoutPublishedDto | null;
-  history: StudentWorkoutHistoryDto[];
+  history: PrescriptionHistoryDto[];
   usesOpenGym: boolean;
 };

@@ -51,9 +51,9 @@ vi.mock("@/server/dal", () => ({
   },
   plans: {
     getEntitlements: vi.fn(async () => ({ maxStudents: 100, whatsapp: true, archive: true })),
-    canUseWhatsapp: vi.fn(async () => true),
   },
   studentAnamneses: { assignAnamnesis: vi.fn(async () => ({ ok: true })) },
+  clinics: { lockClinic: vi.fn(async () => {}) },
 }));
 
 import { POST } from "@/app/api/students/route";

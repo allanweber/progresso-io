@@ -4,7 +4,7 @@ import {
   type AssessmentPreset,
 } from "@/lib/checkin-assessment";
 import { whatsappHref } from "@/lib/phone";
-import { effectivePlanOf } from "@/lib/plans";
+import { canUseBrandedPortal } from "@/lib/plans";
 import { z } from "@/lib/validation";
 
 /**
@@ -232,32 +232,6 @@ export const ACCENT_PRESETS = [
   "#d97706", // amber
   "#0f172a", // slate
 ] as const;
-
-/** Plans allowed to publish a branded portal (a custom slug + branding). */
-export const BRANDED_PORTAL_PLANS: readonly Plan[] = [
-  "solo",
-  "clinica",
-  "enterprise",
-];
-
-/**
- * Whether a plan may publish a branded portal (free is excluded).
- *
- * Takes the clinic's **effective** plan (`effectivePlanOf`), not its stored one:
- * a clinic in its trial is stored as `free` while genuinely holding Solo (or
- * Clínica) capabilities, and gating on the stored plan is what made the setup
- * guide's Portal step offer something the API would then refuse.
- */
-export function canUseBrandedPortal(plan: Plan): boolean {
-  return BRANDED_PORTAL_PLANS.includes(plan);
-}
-
-export function hasBrandedPortal(
-  clinic: Parameters<typeof effectivePlanOf>[0],
-  now: Date,
-): boolean {
-  return canUseBrandedPortal(effectivePlanOf(clinic, now));
-}
 
 /** A stored accent is only usable if it is still a literal `#RRGGBB`. */
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;

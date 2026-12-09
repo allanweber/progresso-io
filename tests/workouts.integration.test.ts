@@ -253,7 +253,7 @@ describe("workout template DAL", () => {
         email: "ana@example.com",
       })
       .returning({ id: schema.student.id });
-    await studentWorkouts.createFromTemplate(ctxA, student.id, id);
+    await studentWorkouts.lifecycle.createFromTemplate(ctxA, student.id, id);
     expect(await workouts.deleteWorkout(ctxA, id)).toEqual({
       ok: false,
       reason: "in_use",

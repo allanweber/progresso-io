@@ -3,8 +3,7 @@ import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { schema } from "@/db";
 import {
   EMPTY_STRUCTURE,
-  type StudentWorkoutStateDto,
-  type StudentWorkoutVersionDto,
+  type WorkoutContent,
   type WorkoutStructure,
 } from "@/lib/student-workouts";
 import type { OpenGymExportResponse } from "@/lib/opengym-plan";
@@ -170,27 +169,26 @@ function structureHasItems(structure: WorkoutStructure): boolean {
 
 type WorkoutBody = { tree: WorkoutStructure; notes: string | null; cardio: string | null };
 
-type WorkoutContent = { notes: string | null; cardio: string | null; sessions: WorkoutSessionDto[] };
-
-function bodyOf(input: WorkoutWriteInput): WorkoutBody {
+function bodyFromInput(input: WorkoutWriteInput): WorkoutBody {
   return { tree: toStructure(input), notes: input.notes, cardio: input.cardio ?? null };
 }
 
-const lifecycle = createPrescriptionLifecycle<
+const tables = {
+  parent: schema.studentWorkout,
+  version: schema.studentWorkoutVersion,
+  parentId: schema.studentWorkoutVersion.studentWorkoutId,
+};
+
+export const lifecycle = createPrescriptionLifecycle<
+  typeof tables,
   WorkoutBody,
   WorkoutWriteInput,
-  WorkoutContent,
-  StudentWorkoutStateDto,
-  StudentWorkoutVersionDto
+  WorkoutContent
 >({
-  tables: {
-    parent: schema.studentWorkout,
-    version: schema.studentWorkoutVersion,
-    parentId: schema.studentWorkoutVersion.studentWorkoutId,
-  },
+  tables,
   blank: { tree: EMPTY_STRUCTURE, notes: null, cardio: null },
-  body: bodyOf,
-  bodyOf: (v) => ({ tree: v.tree, notes: v.notes, cardio: v.cardio }),
+  fromInput: bodyFromInput,
+  fromStored: (v) => ({ tree: v.tree, notes: v.notes, cardio: v.cardio }),
   hasItems: (body) => structureHasItems(body.tree),
   allVisible: (ctx, body) => allExercisesVisible(ctx, body.tree),
   changed: workoutChanged,
@@ -199,7 +197,7 @@ const lifecycle = createPrescriptionLifecycle<
     if (!detail) return null;
     return {
       name: detail.name,
-      body: bodyOf(detailToWriteInput(detail.name, detail.notes, detail.cardio, detail.sessions)),
+      body: bodyFromInput(detailToWriteInput(detail.name, detail.notes, detail.cardio, detail.sessions)),
     };
   },
   async saveAsTemplate(ctx, name, content) {
@@ -228,51 +226,8 @@ const lifecycle = createPrescriptionLifecycle<
     status: "draft",
   }),
   newVersion: (parentId, body) => ({ studentWorkoutId: parentId, status: "draft", ...body }),
-  presentState: ({ activeId, current, draft, history }) => ({
-    activeWorkoutId: activeId,
-    current: current && {
-      workoutId: current.prescriptionId,
-      workoutName: current.name,
-      versionId: current.versionId,
-      version: current.version,
-      publishedAt: current.publishedAt,
-      ...current.content,
-    },
-    draft: draft && {
-      workoutId: draft.prescriptionId,
-      workoutName: draft.name,
-      versionId: draft.versionId,
-      isNewWorkout: draft.isNew,
-      ...draft.content,
-    },
-    history: history.map((h) => ({
-      workoutId: h.prescriptionId,
-      workoutName: h.name,
-      status: h.status,
-      versions: h.versions,
-    })),
-  }),
-  presentVersion: (v) => ({
-    workoutId: v.prescriptionId,
-    workoutName: v.name,
-    version: v.version,
-    publishedAt: v.publishedAt,
-    ...v.content,
-  }),
 });
 
-export const {
-  getState: getStudentWorkoutState,
-  getVersion: getStudentWorkoutVersion,
-  createBlankDraft,
-  createFromTemplate,
-  editActive,
-  saveDraft,
-  publishDraft,
-  discardDraft,
-  saveAsTemplate,
-  deleteVersion: deleteStudentWorkoutVersion,
-} = lifecycle;
 
 export async function exportOpenGymPlan(
   ctx: TenantContext,
@@ -280,12 +235,12 @@ export async function exportOpenGymPlan(
   versionId: string,
   now: Date = new Date(),
 ): Promise<OpenGymExportResponse | null> {
-  const version = await getStudentWorkoutVersion(ctx, studentId, versionId);
+  const version = await lifecycle.getVersion(ctx, studentId, versionId);
   if (!version) return null;
   return exportToOpenGym(
     ctx,
     {
-      name: version.workoutName,
+      name: version.name,
       notes: version.notes,
       cardio: version.cardio,
       sessions: version.sessions,

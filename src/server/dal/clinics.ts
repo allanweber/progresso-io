@@ -1,14 +1,14 @@
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { type DB, schema } from "@/db";
 import type { Clinic, FeedbackFrequency, Plan, Weekday } from "@/db/schema";
 import {
-  hasBrandedPortal,
   type ClinicPublicBrandingDto,
   type ClinicSettingsDto,
   type ClinicSettingsValues,
 } from "@/lib/clinic-settings";
-import { trialEndsAtFrom } from "@/lib/plans";
+import { hasBrandedPortal, trialEndsAtFrom } from "@/lib/plans";
+import { isUniqueViolation } from "./errors";
 import { getEntitlements } from "./plans";
 import type { TenantContext } from "@/server/tenant";
 
@@ -93,9 +93,14 @@ export type AutomationClinic = {
   frequency: FeedbackFrequency;
 };
 
+export type AutomationClinicFilter = {
+  preferredDay?: Weekday;
+  whatsappReminder?: boolean;
+};
+
 export async function listAutomationClinics(
   db: DB,
-  filter: { checkinReminderOn?: Weekday } = {},
+  filter: AutomationClinicFilter = {},
 ): Promise<AutomationClinic[]> {
   return db
     .select({
@@ -105,12 +110,14 @@ export async function listAutomationClinics(
     })
     .from(schema.clinic)
     .where(
-      filter.checkinReminderOn
-        ? and(
-            eq(schema.clinic.feedbackPreferredDay, filter.checkinReminderOn),
-            eq(schema.clinic.feedbackWhatsappReminder, true),
-          )
-        : undefined,
+      and(
+        filter.preferredDay
+          ? eq(schema.clinic.feedbackPreferredDay, filter.preferredDay)
+          : undefined,
+        filter.whatsappReminder !== undefined
+          ? eq(schema.clinic.feedbackWhatsappReminder, filter.whatsappReminder)
+          : undefined,
+      ),
     );
 }
 
@@ -134,6 +141,14 @@ export async function getOwnerContact(db: DB, clinicId: string) {
 /* -------------------------------------------------------------------------- */
 
 /** The current tenant's clinic. */
+export async function lockClinic(ctx: TenantContext): Promise<void> {
+  await ctx.db
+    .select({ id: schema.clinic.id })
+    .from(schema.clinic)
+    .where(eq(schema.clinic.id, ctx.clinicId))
+    .for("update");
+}
+
 export async function getClinic(ctx: TenantContext): Promise<Clinic | null> {
   const [clinic] = await ctx.db
     .select()
@@ -152,7 +167,10 @@ const BRANDING_FIELDS = [
   "accentColor",
 ] as const;
 
-function toSettingsDto(clinic: Clinic, brandedPortal: boolean): ClinicSettingsDto {
+function toSettingsDto(
+  clinic: Clinic,
+  brandedPortal: boolean,
+): ClinicSettingsDto {
   return {
     name: clinic.name,
     portalSlug: clinic.portalSlug,
@@ -183,30 +201,6 @@ export async function getClinicSettings(
   return clinic ? toSettingsDto(clinic, entitlements.brandedPortal) : null;
 }
 
-/**
- * Whether another clinic already claims this portal subdomain. The subdomain is
- * unique across the whole platform (not per-tenant), so this deliberately looks
- * outside `ctx.clinicId` — but only to detect the conflict; it returns nothing
- * else about the other clinic. Excludes the caller's own clinic so re-saving an
- * unchanged subdomain never conflicts with itself.
- */
-export async function isSubdomainTaken(
-  ctx: TenantContext,
-  subdomain: string,
-): Promise<boolean> {
-  const [row] = await ctx.db
-    .select({ id: schema.clinic.id })
-    .from(schema.clinic)
-    .where(
-      and(
-        eq(schema.clinic.portalSlug, subdomain),
-        ne(schema.clinic.id, ctx.clinicId),
-      ),
-    )
-    .limit(1);
-  return Boolean(row);
-}
-
 export type UpdateClinicSettingsResult =
   | { ok: true; settings: ClinicSettingsDto }
   | { ok: false; reason: "not_found" | "branding_locked" | "slug_taken" };
@@ -227,30 +221,33 @@ export async function updateClinicSettings(
   if (!brandedPortal && changesBranding) {
     return { ok: false, reason: "branding_locked" };
   }
-  if (values.portalSlug && (await isSubdomainTaken(ctx, values.portalSlug))) {
-    return { ok: false, reason: "slug_taken" };
+  try {
+    const [updated] = await ctx.db
+      .update(schema.clinic)
+      .set({
+        name: values.name,
+        portalSlug: values.portalSlug,
+        headline: values.headline,
+        description: values.description,
+        whatsapp: values.whatsapp,
+        instagram: values.instagram,
+        siteUrl: values.siteUrl,
+        accentColor: values.accentColor,
+        feedbackFrequency: values.feedbackFrequency,
+        feedbackPreferredDay: values.feedbackPreferredDay,
+        assessmentPreset: values.assessmentPreset,
+        feedbackWhatsappReminder: values.feedbackWhatsappReminder,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.clinic.id, ctx.clinicId))
+      .returning();
+    return { ok: true, settings: toSettingsDto(updated, brandedPortal) };
+  } catch (error) {
+    if (isUniqueViolation(error, "clinic_portal_slug_uq")) {
+      return { ok: false, reason: "slug_taken" };
+    }
+    throw error;
   }
-
-  const [updated] = await ctx.db
-    .update(schema.clinic)
-    .set({
-      name: values.name,
-      portalSlug: values.portalSlug,
-      headline: values.headline,
-      description: values.description,
-      whatsapp: values.whatsapp,
-      instagram: values.instagram,
-      siteUrl: values.siteUrl,
-      accentColor: values.accentColor,
-      feedbackFrequency: values.feedbackFrequency,
-      feedbackPreferredDay: values.feedbackPreferredDay,
-      assessmentPreset: values.assessmentPreset,
-      feedbackWhatsappReminder: values.feedbackWhatsappReminder,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.clinic.id, ctx.clinicId))
-    .returning();
-  return { ok: true, settings: toSettingsDto(updated, brandedPortal) };
 }
 
 /**
@@ -331,8 +328,7 @@ export async function getPublicClinicBySlug(
     .limit(1);
   // No row, or the clinic downgraded off a paid plan (a running trial counts as
   // paid) → the portal is unpublished.
-  if (!c || !c.slug || !hasBrandedPortal(c, new Date()))
-    return null;
+  if (!c || !c.slug || !hasBrandedPortal(c, new Date())) return null;
   return {
     slug: c.slug,
     name: c.name,

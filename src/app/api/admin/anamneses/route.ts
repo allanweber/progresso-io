@@ -9,12 +9,7 @@ import { admin } from "@/server/dal";
 import { validationError } from "@/server/api";
 import { withAdmin } from "@/server/guard";
 
-/**
- * Cross-clinic anamneses listing for the admin "Manutenção → Anamneses" tab.
- * Every clinic's anamneses, tagged Sistema (source_key set) / Clínica, with the
- * student-usage count. Admin-only; filters validated with zod.
- */
-export const GET = withAdmin("admin.anamneses.list", async (request) => {
+export const GET = withAdmin("admin.anamneses.list", async ({ request }) => {
   const p = new URL(request.url).searchParams;
   const parsed = adminAnamnesisListQuerySchema.safeParse({
     clinic: p.get("clinic") || undefined,

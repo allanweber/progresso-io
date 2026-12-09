@@ -113,9 +113,9 @@ describe("whatsapp plan gate", () => {
       .update(schema.clinic)
       .set({ whatsappOverride: false })
       .where(eq(schema.clinic.id, off.clinicId));
-    expect(await plans.canUseWhatsapp(free)).toBe(true);
-    expect(await plans.canUseWhatsapp(solo)).toBe(true);
-    expect(await plans.canUseWhatsapp(off)).toBe(false);
+    expect((await plans.getEntitlements(free)).whatsapp).toBe(true);
+    expect((await plans.getEntitlements(solo)).whatsapp).toBe(true);
+    expect((await plans.getEntitlements(off)).whatsapp).toBe(false);
   });
 });
 
@@ -472,12 +472,12 @@ describe("sendToStudent", () => {
 
     expect(
       await whatsapp.sendToStudent(ctx, noPhone.id, { key: "diet_published" }),
-    ).toEqual({ ok: false, reason: "no-phone" });
+    ).toEqual({ ok: false, reason: "no_phone" });
 
     const withPhone = await addStudent(ctx, "11966660002");
     expect(
       await whatsapp.sendToStudent(ctx, withPhone, { key: "does_not_exist" }),
-    ).toEqual({ ok: false, reason: "no-template" });
+    ).toEqual({ ok: false, reason: "no_template" });
   });
 
   it("rejects the send when the plan has no WhatsApp, and writes nothing", async () => {
@@ -491,7 +491,7 @@ describe("sendToStudent", () => {
 
     expect(await whatsapp.sendToStudent(ctx, studentId, { key: "diet_published" })).toEqual({
       ok: false,
-      reason: "no-whatsapp",
+      reason: "no_whatsapp",
     });
     const conversations = await db
       .select({ id: schema.whatsappConversation.id })

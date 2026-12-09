@@ -7,6 +7,8 @@ import * as schema from "@/db/schema";
 import type { Plan } from "@/db/schema";
 import { createAuth } from "@/lib/auth";
 import type { TenantContext } from "@/server/tenant";
+import { importRequestSchema } from "@/lib/student-import";
+import { studentAdmitBodySchema, studentUpdateBodySchema } from "@/lib/students";
 import { students as studentsDal } from "@/server/dal";
 import {
   admit,
@@ -38,7 +40,7 @@ const reach = (n: number) => ({
   phone: `119999${String(n).padStart(5, "0")}`,
 });
 
-const aluno = (n: number, over: Record<string, unknown> = {}) => ({
+const fields = (n: number, over: Record<string, unknown>) => ({
   firstName: `Aluno${n}`,
   lastName: "Teste",
   email: "",
@@ -47,9 +49,14 @@ const aluno = (n: number, over: Record<string, unknown> = {}) => ({
   sex: "",
   birthDate: "",
   modality: "online",
-  anamnesisId: "",
   ...over,
 });
+
+const aluno = (n: number, over: Record<string, unknown> = {}) =>
+  studentAdmitBodySchema.parse({ anamnesisId: "", ...fields(n, over) });
+
+const edit = (n: number, over: Record<string, unknown> = {}) =>
+  studentUpdateBodySchema.parse({ usesOpenGym: false, ...fields(n, over) });
 
 async function rowsOf(ctx: TenantContext) {
   return db.select().from(schema.student).where(eq(schema.student.clinicId, ctx.clinicId));
@@ -77,7 +84,7 @@ describe("admit", () => {
   it("refuses an online aluno with no contact when the plan has WhatsApp", async () => {
     const ctx = await clinicOn("clinica", "admit-paid@example.com");
     const result = await admit(ctx, aluno(1));
-    expect(result).toMatchObject({ ok: false, reason: "invalid" });
+    expect(result).toMatchObject({ ok: false, reason: "contact_required" });
   });
 
   it("refuses a duplicate e-mail and a duplicate WhatsApp", async () => {
@@ -85,12 +92,12 @@ describe("admit", () => {
     expect((await admit(ctx, aluno(1, reach(1)))).ok).toBe(true);
     expect(await admit(ctx, aluno(2, { ...reach(2), email: reach(1).email }))).toMatchObject({
       ok: false,
-      reason: "duplicate-contact",
+      reason: "duplicate_contact",
       field: "email",
     });
     expect(await admit(ctx, aluno(3, { ...reach(3), phone: reach(1).phone }))).toMatchObject({
       ok: false,
-      reason: "duplicate-contact",
+      reason: "duplicate_contact",
       field: "phone",
     });
   });
@@ -99,7 +106,7 @@ describe("admit", () => {
     const ctx = await clinicOn("free", "admit-cap@example.com");
     await admit(ctx, aluno(1));
     await admit(ctx, aluno(2));
-    expect(await admit(ctx, aluno(3))).toMatchObject({ ok: false, reason: "at-cap", limit: 2 });
+    expect(await admit(ctx, aluno(3))).toMatchObject({ ok: false, reason: "at_cap", limit: 2 });
     expect(await rowsOf(ctx)).toHaveLength(2);
   });
 
@@ -109,7 +116,7 @@ describe("admit", () => {
       ctx,
       aluno(1, { anamnesisId: "00000000-0000-4000-8000-000000000000" }),
     );
-    expect(result).toMatchObject({ ok: false, reason: "anamnesis-not-found" });
+    expect(result).toMatchObject({ ok: false, reason: "anamnesis_not_found" });
     expect(await rowsOf(ctx)).toHaveLength(0);
   });
 });
@@ -119,7 +126,7 @@ describe("update", () => {
     const ctx = await clinicOn("free", "update-free@example.com");
     const created = await admit(ctx, aluno(1));
     if (!created.ok) throw new Error("setup");
-    const result = await update(ctx, created.student.id, { ...aluno(1, { goal: "Força" }), usesOpenGym: false });
+    const result = await update(ctx, created.student.id, edit(1, { goal: "Força" }));
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.student.goal).toBe("Força");
   });
@@ -129,8 +136,8 @@ describe("update", () => {
     const created = await admit(ctx, aluno(1));
     if (!created.ok) throw new Error("setup");
     await db.update(schema.clinic).set({ plan: "clinica" }).where(eq(schema.clinic.id, ctx.clinicId));
-    const result = await update(ctx, created.student.id, { ...aluno(1), usesOpenGym: false });
-    expect(result).toMatchObject({ ok: false, reason: "invalid" });
+    const result = await update(ctx, created.student.id, edit(1));
+    expect(result).toMatchObject({ ok: false, reason: "contact_required" });
   });
 
   it("lets an aluno keep its own contact and refuses the contact of another aluno", async () => {
@@ -139,11 +146,11 @@ describe("update", () => {
     const second = await admit(ctx, aluno(2, reach(2)));
     if (!first.ok || !second.ok) throw new Error("setup");
     expect(
-      (await update(ctx, first.student.id, { ...aluno(1, reach(1)), usesOpenGym: false })).ok,
+      (await update(ctx, first.student.id, edit(1, reach(1)))).ok,
     ).toBe(true);
     expect(
-      await update(ctx, second.student.id, { ...aluno(2, { ...reach(2), email: reach(1).email }), usesOpenGym: false }),
-    ).toMatchObject({ ok: false, reason: "duplicate-contact", field: "email" });
+      await update(ctx, second.student.id, edit(2, { ...reach(2), email: reach(1).email })),
+    ).toMatchObject({ ok: false, reason: "duplicate_contact", field: "email" });
   });
 
   it("returns not-found for an aluno of another clinic", async () => {
@@ -152,8 +159,8 @@ describe("update", () => {
     const created = await admit(other, aluno(1));
     if (!created.ok) throw new Error("setup");
     expect(
-      await update(ctx, created.student.id, { ...aluno(1), usesOpenGym: false }),
-    ).toMatchObject({ ok: false, reason: "not-found" });
+      await update(ctx, created.student.id, edit(1)),
+    ).toMatchObject({ ok: false, reason: "not_found" });
   });
 });
 
@@ -162,13 +169,13 @@ describe("setStatus", () => {
     const ctx = await clinicOn("solo", "status-cap@example.com");
     const archived = await admit(ctx, aluno(1, reach(1)));
     if (!archived.ok) throw new Error("setup");
-    expect((await setStatus(ctx, archived.student.id, { status: "archived" })).ok).toBe(true);
+    expect((await setStatus(ctx, archived.student.id, "archived")).ok).toBe(true);
     await admit(ctx, aluno(2, reach(2)));
     await admit(ctx, aluno(3, reach(3)));
 
-    expect(await setStatus(ctx, archived.student.id, { status: "active" })).toMatchObject({
+    expect(await setStatus(ctx, archived.student.id, "active")).toMatchObject({
       ok: false,
-      reason: "at-cap",
+      reason: "at_cap",
       limit: 2,
     });
     const [row] = await db.select().from(schema.student).where(eq(schema.student.id, archived.student.id));
@@ -179,8 +186,8 @@ describe("setStatus", () => {
     const ctx = await clinicOn("solo", "status-room@example.com");
     const created = await admit(ctx, aluno(1, reach(1)));
     if (!created.ok) throw new Error("setup");
-    await setStatus(ctx, created.student.id, { status: "archived" });
-    const result = await setStatus(ctx, created.student.id, { status: "active" });
+    await setStatus(ctx, created.student.id, "archived");
+    const result = await setStatus(ctx, created.student.id, "active");
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.student.status).toBe("active");
   });
@@ -190,28 +197,18 @@ describe("setStatus", () => {
     const first = await admit(ctx, aluno(1, reach(1)));
     await admit(ctx, aluno(2, reach(2)));
     if (!first.ok) throw new Error("setup");
-    expect((await setStatus(ctx, first.student.id, { status: "inactive" })).ok).toBe(true);
+    expect((await setStatus(ctx, first.student.id, "inactive")).ok).toBe(true);
   });
 
   it("refuses to archive when the plan cannot archive", async () => {
     const ctx = await clinicOn("free", "status-archive@example.com");
     const created = await admit(ctx, aluno(1));
     if (!created.ok) throw new Error("setup");
-    expect(await setStatus(ctx, created.student.id, { status: "archived" })).toMatchObject({
+    expect(await setStatus(ctx, created.student.id, "archived")).toMatchObject({
       ok: false,
-      reason: "archive-not-allowed",
+      reason: "archive_not_allowed",
     });
     expect((await studentsDal.getStudent(ctx, created.student.id))?.status).toBe("active");
-  });
-
-  it("refuses an unknown status", async () => {
-    const ctx = await clinicOn("free", "status-invalid@example.com");
-    const created = await admit(ctx, aluno(1));
-    if (!created.ok) throw new Error("setup");
-    expect(await setStatus(ctx, created.student.id, { status: "gone" })).toMatchObject({
-      ok: false,
-      reason: "invalid",
-    });
   });
 });
 
@@ -230,15 +227,15 @@ describe("importMany", () => {
 
   it("imports no row when the file goes over the student cap", async () => {
     const ctx = await clinicOn("solo", "import-cap@example.com");
-    const result = await importMany(ctx, { rows: [row(1), row(2), row(3)] });
-    expect(result).toMatchObject({ ok: false, reason: "at-cap", adding: 3, remaining: 2, limit: 2 });
+    const result = await importMany(ctx, importRequestSchema.parse({ rows: [row(1), row(2), row(3)] }));
+    expect(result).toMatchObject({ ok: false, reason: "at_cap", adding: 3, remaining: 2, limit: 2 });
     expect(await rowsOf(ctx)).toHaveLength(0);
   });
 
   it("skips rows with a contact that the clinic already has", async () => {
     const ctx = await clinicOn("solo", "import-dup@example.com");
     await admit(ctx, aluno(1, { ...reach(1), email: "linha1@x.com" }));
-    const result = await importMany(ctx, { rows: [row(1), row(2)] });
+    const result = await importMany(ctx, importRequestSchema.parse({ rows: [row(1), row(2)] }));
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.imported.map((s) => s.firstName)).toEqual(["Linha2"]);
@@ -248,7 +245,7 @@ describe("importMany", () => {
 
   it("returns the first bad row with its line and field", async () => {
     const ctx = await clinicOn("solo", "import-bad@example.com");
-    const result = await importMany(ctx, { rows: [row(1), row(2, { email: "", phone: "" })] });
-    expect(result).toMatchObject({ ok: false, reason: "invalid-row", line: 3, field: "email" });
+    const result = await importMany(ctx, importRequestSchema.parse({ rows: [row(1), row(2, { email: "", phone: "" })] }));
+    expect(result).toMatchObject({ ok: false, reason: "invalid_row", line: 3, field: "email" });
   });
 });

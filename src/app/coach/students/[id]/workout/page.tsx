@@ -36,17 +36,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { studentKeys, useStudent } from "@/lib/student-queries";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import type {
   StudentWorkoutStateDto,
-  StudentWorkoutVersionDto,
+  StudentWorkoutPublishedDto,
 } from "@/lib/student-workouts";
 import type {
   WorkoutDetailDto,
   WorkoutExerciseDto,
   WorkoutListResponse,
 } from "@/lib/workouts";
-import type { StudentRosterDto } from "@/lib/students";
 
 function fmtDate(iso: string): string {
   return new Date(iso).toLocaleDateString("pt-BR", {
@@ -61,8 +61,8 @@ function draftToDetail(
   draft: NonNullable<StudentWorkoutStateDto["draft"]>,
 ): WorkoutDetailDto {
   return {
-    id: draft.workoutId,
-    name: draft.workoutName,
+    id: draft.prescriptionId,
+    name: draft.name,
     notes: draft.notes,
     cardio: draft.cardio,
     origin: "clinic",
@@ -77,22 +77,16 @@ export default function StudentWorkoutPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
 
-  const student = useQuery({
-    queryKey: ["student", id],
-    queryFn: () =>
-      apiFetch<{ student: StudentRosterDto }>(`/api/students/${id}`).then(
-        (r) => r.student,
-      ),
-  });
+  const student = useStudent(id);
 
   const state = useQuery({
-    queryKey: ["student-workout", id],
+    queryKey: studentKeys.workout(id),
     queryFn: () => apiFetch<StudentWorkoutStateDto>(`/api/students/${id}/workout`),
     retry: false,
   });
 
   const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["student-workout", id] });
+    queryClient.invalidateQueries({ queryKey: studentKeys.workout(id) });
 
   /**
    * A generation just wrote a draft — open it.
@@ -145,7 +139,7 @@ export default function StudentWorkoutPage() {
     mutationFn: (workoutId: string) =>
       apiFetch(`/api/students/${id}/workout`, {
         method: "POST",
-        body: JSON.stringify({ kind: "template", workoutId }),
+        body: JSON.stringify({ kind: "template", templateId: workoutId }),
       }),
     onSuccess: async () => {
       setDialog(null);
@@ -178,7 +172,7 @@ export default function StudentWorkoutPage() {
 
   const saveAsTemplate = useMutation({
     mutationFn: () =>
-      apiFetch<{ workout: { id: string } }>(`/api/students/${id}/workout/template`, {
+      apiFetch<{ templateId: string }>(`/api/students/${id}/workout/template`, {
         method: "POST",
         body: JSON.stringify({}),
       }),
@@ -200,7 +194,7 @@ export default function StudentWorkoutPage() {
       }),
     onSuccess: async (_data, versionId) => {
       queryClient.removeQueries({
-        queryKey: ["student-workout-version", id, versionId],
+        queryKey: studentKeys.workoutVersion(id, versionId),
       });
       setViewVersionId((open) => (open === versionId ? null : open));
       setDeleteTarget(null);
@@ -280,7 +274,7 @@ export default function StudentWorkoutPage() {
               onPublish: publishDraft,
               onDiscard: discardDraft,
               onCancel: () => setEditing(false),
-              publishLabel: draft.isNewWorkout ? "Publicar (v1)" : "Publicar versão",
+              publishLabel: draft.isNew ? "Publicar (v1)" : "Publicar versão",
             }}
           />
         </div>
@@ -307,7 +301,7 @@ export default function StudentWorkoutPage() {
       ) : draft ? (
         <div className="mt-6 rounded-2xl border border-transparent bg-warn-bg p-6 text-center shadow-rest">
           <p className="font-heading text-base font-semibold text-foreground">
-            {draft.workoutName}
+            {draft.name}
           </p>
           <p className="mt-1 text-body-dense text-warn-fg">
             Rascunho não publicado — o aluno ainda não vê este treino. Publique para
@@ -526,9 +520,9 @@ function CurrentView({
 }) {
   const hasDraft = draft !== null;
   const olderOfCurrent = (
-    history.find((h) => h.workoutId === current.workoutId)?.versions ?? []
+    history.find((h) => h.prescriptionId === current.prescriptionId)?.versions ?? []
   ).filter((v) => v.version !== current.version);
-  const pastWorkouts = history.filter((h) => h.workoutId !== current.workoutId);
+  const pastWorkouts = history.filter((h) => h.prescriptionId !== current.prescriptionId);
 
   return (
     <div className="mt-6 space-y-4">
@@ -563,7 +557,7 @@ function CurrentView({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-heading text-lg font-bold text-foreground">
-            {current.workoutName}
+            {current.name}
           </h2>
           <p className="text-body-dense text-muted-foreground">
             Versão {current.version} · publicada em {fmtDate(current.publishedAt)}
@@ -598,9 +592,9 @@ function CurrentView({
             {/* A generated draft is a *different* treino with its own name, not
                 another version of this one — naming it is the only thing on
                 this screen that shows the generation produced anything. */}
-            {draft.workoutName === current.workoutName
+            {draft.name === current.name
               ? "Há um rascunho não publicado deste treino."
-              : `Há um rascunho não publicado: ${draft.workoutName}.`}{" "}
+              : `Há um rascunho não publicado: ${draft.name}.`}{" "}
             O aluno continua vendo a versão {current.version} até você publicar.
           </p>
           <Button
@@ -634,13 +628,13 @@ function CurrentView({
           {olderOfCurrent.length > 0 && (
             <div className="mt-3">
               <p className="text-body-dense font-medium text-foreground">
-                {current.workoutName} — versões anteriores
+                {current.name} — versões anteriores
               </p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {olderOfCurrent.map((v) => (
                   <VersionChip
                     key={v.versionId}
-                    workoutName={current.workoutName}
+                    workoutName={current.name}
                     version={v}
                     onView={onViewVersion}
                     onDelete={onDeleteVersion}
@@ -650,9 +644,9 @@ function CurrentView({
             </div>
           )}
           {pastWorkouts.map((h) => (
-            <div key={h.workoutId} className="mt-3">
+            <div key={h.prescriptionId} className="mt-3">
               <p className="text-body-dense font-medium text-foreground">
-                {h.workoutName}{" "}
+                {h.name}{" "}
                 <span className="text-xs font-normal text-muted-foreground">
                   (arquivado)
                 </span>
@@ -661,7 +655,7 @@ function CurrentView({
                 {h.versions.map((v) => (
                   <VersionChip
                     key={v.versionId}
-                    workoutName={h.workoutName}
+                    workoutName={h.name}
                     version={v}
                     onView={onViewVersion}
                     onDelete={onDeleteVersion}
@@ -786,9 +780,9 @@ function VersionView({
   versionId: string;
 }) {
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["student-workout-version", studentId, versionId],
+    queryKey: studentKeys.workoutVersion(studentId, versionId),
     queryFn: () =>
-      apiFetch<StudentWorkoutVersionDto>(
+      apiFetch<StudentWorkoutPublishedDto>(
         `/api/students/${studentId}/workout/versions/${versionId}`,
       ),
     retry: false,
@@ -807,7 +801,7 @@ function VersionView({
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           <Dumbbell className="size-5 text-primary" />
-          {data.workoutName} · v{data.version}
+          {data.name} · v{data.version}
         </DialogTitle>
       </DialogHeader>
       <div className="flex flex-wrap items-center justify-between gap-2">

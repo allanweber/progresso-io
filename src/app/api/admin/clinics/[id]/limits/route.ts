@@ -12,35 +12,17 @@ import {
   PLAN_META,
 } from "@/lib/plans";
 import { admin } from "@/server/dal";
-import {
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withAdmin } from "@/server/guard";
 
-type Params = { params: Promise<{ id: string }> };
-
-/**
- * Sets a clinic's per-clinic capability overrides (máx. alunos, máx. coaches,
- * WhatsApp). Each override is nullable — `null` inherits the plan default, a
- * value wins for this clinic only. Admin-only; every field zod-validated. Does
- * NOT change the clinic's plan (that's the separate plan route).
- */
-export const PUT = withAdmin<Params>(
+export const PUT = withAdmin(
   "admin.clinics.limits",
-  async (request, session, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Clínica não encontrada.");
+  { params: idParams, body: clinicLimitsUpdateSchema },
+  async ({ session, params, body }) => {
+    const { id } = params;
 
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-    const parsed = clinicLimitsUpdateSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
-
-    const row = await admin.updateClinicLimits(db, id, parsed.data);
+    const row = await admin.updateClinicLimits(db, id, body);
     if (!row) return notFound("Clínica não encontrada.");
 
     logger.info("admin.clinic.limits_updated", { clinicId: id, by: session.user.id });

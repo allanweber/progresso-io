@@ -31,10 +31,9 @@ export default async function CoachLayout({
 }) {
   const session = await requireRole(["coach"]);
   const ctx = await requireClinic();
-  const [clinic, calendar, whatsapp, planUsage] = await Promise.all([
+  const [clinic, { calendar, whatsapp }, planUsage] = await Promise.all([
     clinics.getClinic(ctx),
-    plans.canUseCalendar(ctx),
-    plans.canUseWhatsapp(ctx),
+    plans.getEntitlements(ctx),
     getPlanUsage(ctx),
   ]);
 

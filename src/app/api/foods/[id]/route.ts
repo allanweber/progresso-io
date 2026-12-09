@@ -2,33 +2,19 @@ import { NextResponse } from "next/server";
 
 import { foodFormSchema, type FoodDetailDto } from "@/lib/foods";
 import { foods } from "@/server/dal";
-import {
-  isUuid,
-  notFound,
-  readJson,
-  validationError,
-} from "@/server/api";
+import { idParams, notFound } from "@/server/api";
 import { logger } from "@/server/observability";
 import { withCoach } from "@/server/guard";
 
-/**
- * A single food: read the detail (identity, full per-100 g profile, visible
- * substitutes), edit or archive it. Editing/archiving only ever touches the
- * clinic's own custom foods — base TACO foods are read-only (the DAL scopes the
- * write by `clinicId`, so a base/other-clinic id yields a 404). Coach-only.
- */
-type Params = { params: Promise<{ id: string }> };
-
-export const GET = withCoach<Params>(
+export const GET = withCoach(
   "foods.detail",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Alimento não encontrado.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const food = await foods.getFood(ctx, id);
     if (!food) return notFound("Alimento não encontrado.");
 
-    // Shape a client DTO — never leak internal columns (search_text, ids, dates).
     const dto: FoodDetailDto = {
       id: food.id,
       code: food.code,
@@ -75,31 +61,24 @@ export const GET = withCoach<Params>(
   },
 );
 
-export const PUT = withCoach<Params>(
+export const PUT = withCoach(
   "foods.update",
-  async (request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Alimento não encontrado.");
+  { params: idParams, body: foodFormSchema },
+  async ({ ctx, params, body }) => {
+    const { id } = params;
 
-    const body = await readJson(request);
-    if (!body.ok) return body.response;
-
-    const parsed = foodFormSchema.safeParse(body.data);
-    if (!parsed.success) return validationError(parsed.error);
-
-    const food = await foods.updateFood(ctx, id, parsed.data);
-    // null = not this clinic's own food (a base or other-clinic id) → 404.
+    const food = await foods.updateFood(ctx, id, body);
     if (!food) return notFound("Alimento não encontrado ou não editável.");
     logger.info("food.updated", { foodId: id });
     return NextResponse.json({ food });
   },
 );
 
-export const DELETE = withCoach<Params>(
+export const DELETE = withCoach(
   "foods.archive",
-  async (_request, ctx, { params }) => {
-    const { id } = await params;
-    if (!isUuid(id)) return notFound("Alimento não encontrado.");
+  { params: idParams },
+  async ({ ctx, params }) => {
+    const { id } = params;
 
     const food = await foods.archiveFood(ctx, id);
     if (!food) return notFound("Alimento não encontrado ou não editável.");

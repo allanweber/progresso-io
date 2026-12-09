@@ -92,14 +92,14 @@ describe("plan limits (coach cap + WhatsApp gate)", () => {
       trialActive: false,
       trialEndsAt: null,
     });
-    expect(await plans.getCoachLimit(owner)).toBe(3);
-    expect(await plans.canUseWhatsapp(owner)).toBe(true);
+    expect((await plans.getEntitlements(owner)).maxCoaches).toBe(3);
+    expect((await plans.getEntitlements(owner)).whatsapp).toBe(true);
   });
 
   it("disables WhatsApp on the free plan", async () => {
     const free = await ownerContext("free@example.com", "Free Owner", "free");
-    expect(await plans.canUseWhatsapp(free)).toBe(false);
-    expect(await plans.getCoachLimit(free)).toBe(1);
+    expect((await plans.getEntitlements(free)).whatsapp).toBe(false);
+    expect((await plans.getEntitlements(free)).maxCoaches).toBe(1);
   });
 });
 

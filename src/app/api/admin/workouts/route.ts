@@ -9,12 +9,7 @@ import { admin } from "@/server/dal";
 import { validationError } from "@/server/api";
 import { withAdmin } from "@/server/guard";
 
-/**
- * Cross-clinic workouts listing for the admin "Manutenção → Treinos" tab. Every
- * clinic's workouts, tagged Sistema (source_key set) / Clínica, with how many
- * student workouts were created from each. Admin-only; filters validated with zod.
- */
-export const GET = withAdmin("admin.workouts.list", async (request) => {
+export const GET = withAdmin("admin.workouts.list", async ({ request }) => {
   const p = new URL(request.url).searchParams;
   const parsed = adminTemplateListQuerySchema.safeParse({
     clinic: p.get("clinic") || undefined,

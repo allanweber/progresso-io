@@ -7,18 +7,12 @@ import { useQuery } from "@tanstack/react-query";
 import { StudentForm } from "@/components/students/student-form";
 import { apiFetch } from "@/lib/api-client";
 import type { PlanUsageDto } from "@/lib/plans";
-import type { StudentRosterDto } from "@/lib/students";
+import { useStudent } from "@/lib/student-queries";
 
 export default function EditStudentPage() {
   const { id } = useParams<{ id: string }>();
 
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["student", id],
-    queryFn: () =>
-      apiFetch<{ student: StudentRosterDto }>(`/api/students/${id}`).then(
-        (r) => r.student,
-      ),
-  });
+  const { data, isLoading, isError, error } = useStudent(id);
   const usage = useQuery({
     queryKey: ["coach-plan-usage"],
     queryFn: () => apiFetch<PlanUsageDto>("/api/coach/plan-usage"),

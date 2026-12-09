@@ -9,12 +9,7 @@ import { admin } from "@/server/dal";
 import { validationError } from "@/server/api";
 import { withAdmin } from "@/server/guard";
 
-/**
- * Cross-clinic diets listing for the admin "Manutenção → Dietas" tab. Every
- * clinic's diets, tagged Sistema (source_key set) / Clínica, with how many
- * student diets were created from each. Admin-only; filters validated with zod.
- */
-export const GET = withAdmin("admin.diets.list", async (request) => {
+export const GET = withAdmin("admin.diets.list", async ({ request }) => {
   const p = new URL(request.url).searchParams;
   const parsed = adminTemplateListQuerySchema.safeParse({
     clinic: p.get("clinic") || undefined,

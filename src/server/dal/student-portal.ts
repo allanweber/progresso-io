@@ -2,18 +2,10 @@ import { aliasedTable, and, eq } from "drizzle-orm";
 
 import { schema } from "@/db";
 import type { Sex } from "@/db/schema";
-import { hasBrandedPortal } from "@/lib/clinic-settings";
 import { workoutForSex } from "@/lib/workouts";
-import type {
-  StudentDietHistoryDto,
-  StudentDietPublishedDto,
-  StudentDietVersionDto,
-} from "@/lib/student-diets";
-import type {
-  StudentWorkoutHistoryDto,
-  StudentWorkoutPublishedDto,
-  StudentWorkoutVersionDto,
-} from "@/lib/student-workouts";
+import type { PrescriptionHistoryDto } from "@/lib/prescriptions";
+import type { StudentDietPublishedDto } from "@/lib/student-diets";
+import type { StudentWorkoutPublishedDto } from "@/lib/student-workouts";
 import type {
   AlunoProfileDto,
   MyDietStateDto,
@@ -23,6 +15,7 @@ import type { OpenGymExportResponse } from "@/lib/opengym-plan";
 import type { TenantContext } from "@/server/tenant";
 import { hydrateStructure } from "./student-diets";
 import { hydrateStructure as hydrateWorkoutStructure } from "./student-workouts";
+import { getEntitlements } from "./plans";
 import { exportToOpenGym } from "./workout-hydrate";
 
 /**
@@ -32,7 +25,7 @@ import { exportToOpenGym } from "./workout-hydrate";
  * a `studentId`, so it is impossible to read another student's data.
  *
  * Only **published** versions are ever selected — drafts are invisible to the
- * aluno and are never loaded here (unlike the coach's `getStudentDietState`).
+ * aluno and are never loaded here (unlike the coach's `studentDiets.lifecycle.getState`).
  */
 
 /**
@@ -85,7 +78,7 @@ export async function getMyProfile(
   ctx: TenantContext,
 ): Promise<AlunoProfileDto | null> {
   const coach = aliasedTable(schema.user, "coach");
-  const [row] = await ctx.db
+  const query = ctx.db
     .select({
       firstName: schema.student.firstName,
       lastName: schema.student.lastName,
@@ -95,9 +88,6 @@ export async function getMyProfile(
       feedbackFrequency: schema.clinic.feedbackFrequency,
       feedbackPreferredDay: schema.clinic.feedbackPreferredDay,
       logoKey: schema.clinic.logoKey,
-      plan: schema.clinic.plan,
-      intendedPlan: schema.clinic.intendedPlan,
-      trialEndsAt: schema.clinic.trialEndsAt,
     })
     .from(schema.student)
     .innerJoin(schema.clinic, eq(schema.clinic.id, schema.student.clinicId))
@@ -108,6 +98,10 @@ export async function getMyProfile(
         eq(schema.student.clinicId, ctx.clinicId),
       ),
     );
+  const [[row], { brandedPortal }] = await Promise.all([
+    query,
+    getEntitlements(ctx),
+  ]);
   if (!row) return null;
   return {
     name: `${row.firstName} ${row.lastName}`.trim(),
@@ -117,9 +111,7 @@ export async function getMyProfile(
     // The same gate the public portal applies, so a clinic's own aluno and a
     // visitor to its microsite are never told different things about whether it
     // is branded.
-    clinicHasLogo:
-      row.logoKey !== null &&
-      hasBrandedPortal(row, new Date()),
+    clinicHasLogo: row.logoKey !== null && brandedPortal,
     goal: row.goal,
     feedbackFrequency: row.feedbackFrequency,
     feedbackPreferredDay: row.feedbackPreferredDay,
@@ -189,8 +181,9 @@ export async function getMyDietState(
     const latest = publishedByDiet.get(active.id)?.[0];
     if (latest) {
       current = {
-        dietId: active.id,
-        dietName: active.name,
+        prescriptionId: active.id,
+        name: active.name,
+        versionId: latest.versionId,
         version: latest.version!,
         publishedAt: latest.publishedAt!.toISOString(),
         notes: latest.notes,
@@ -200,7 +193,7 @@ export async function getMyDietState(
   }
 
   // History: every diet that has at least one published version, newest first.
-  const history: StudentDietHistoryDto[] = diets
+  const history: PrescriptionHistoryDto[] = diets
     .filter((d) => (publishedByDiet.get(d.id)?.length ?? 0) > 0)
     .sort((a, b) => {
       // Active first, then by most recent creation.
@@ -208,8 +201,8 @@ export async function getMyDietState(
       return b.createdAt.getTime() - a.createdAt.getTime();
     })
     .map((d) => ({
-      dietId: d.id,
-      dietName: d.name,
+      prescriptionId: d.id,
+      name: d.name,
       status: d.status === "archived" ? "archived" : "active",
       versions: (publishedByDiet.get(d.id) ?? []).map((v) => ({
         versionId: v.versionId,
@@ -229,7 +222,7 @@ export async function getMyDietState(
 export async function getMyDietVersion(
   ctx: TenantContext,
   versionId: string,
-): Promise<StudentDietVersionDto | null> {
+): Promise<StudentDietPublishedDto | null> {
   const studentId = await ownStudentId(ctx);
   if (!studentId) return null;
 
@@ -250,8 +243,9 @@ export async function getMyDietVersion(
     );
   if (!row) return null;
   return {
-    dietId: row.diet.id,
-    dietName: row.diet.name,
+    prescriptionId: row.diet.id,
+    name: row.diet.name,
+    versionId: row.version.id,
     version: row.version.version!,
     publishedAt: row.version.publishedAt!.toISOString(),
     notes: row.version.notes,
@@ -329,8 +323,8 @@ export async function getMyWorkoutState(
     const latest = publishedByWorkout.get(active.id)?.[0];
     if (latest) {
       current = {
-        workoutId: active.id,
-        workoutName: active.name,
+        prescriptionId: active.id,
+        name: active.name,
         versionId: latest.versionId,
         version: latest.version!,
         publishedAt: latest.publishedAt!.toISOString(),
@@ -341,15 +335,15 @@ export async function getMyWorkoutState(
     }
   }
 
-  const history: StudentWorkoutHistoryDto[] = workouts
+  const history: PrescriptionHistoryDto[] = workouts
     .filter((w) => (publishedByWorkout.get(w.id)?.length ?? 0) > 0)
     .sort((a, b) => {
       if (a.status !== b.status) return a.status === "active" ? -1 : 1;
       return b.createdAt.getTime() - a.createdAt.getTime();
     })
     .map((w) => ({
-      workoutId: w.id,
-      workoutName: w.name,
+      prescriptionId: w.id,
+      name: w.name,
       status: w.status === "archived" ? "archived" : "active",
       versions: (publishedByWorkout.get(w.id) ?? []).map((v) => ({
         versionId: v.versionId,
@@ -367,8 +361,8 @@ export async function exportMyOpenGymPlan(
 ): Promise<OpenGymExportResponse | null> {
   const state = await getMyWorkoutState(ctx);
   if (!state?.usesOpenGym || !state.current) return null;
-  const { workoutName, notes, cardio, sessions } = state.current;
-  return exportToOpenGym(ctx, { name: workoutName, notes, cardio, sessions }, now);
+  const { name, notes, cardio, sessions } = state.current;
+  return exportToOpenGym(ctx, { name, notes, cardio, sessions }, now);
 }
 
 /**
@@ -379,7 +373,7 @@ export async function exportMyOpenGymPlan(
 export async function getMyWorkoutVersion(
   ctx: TenantContext,
   versionId: string,
-): Promise<StudentWorkoutVersionDto | null> {
+): Promise<StudentWorkoutPublishedDto | null> {
   const student = await ownStudent(ctx);
   if (!student) return null;
   const studentId = student.id;
@@ -404,8 +398,9 @@ export async function getMyWorkoutVersion(
     );
   if (!row) return null;
   return {
-    workoutId: row.workout.id,
-    workoutName: row.workout.name,
+    prescriptionId: row.workout.id,
+    name: row.workout.name,
+    versionId: row.version.id,
     version: row.version.version!,
     publishedAt: row.version.publishedAt!.toISOString(),
     notes: row.version.notes,
