@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { InviteAcceptForm } from "@/components/auth/invite-accept-form";
 
 export const metadata: Metadata = {
-  title: "Ativar acesso — Progresso IO",
+  title: "Ativar acesso — Progresso Coach",
 };
 
 /**

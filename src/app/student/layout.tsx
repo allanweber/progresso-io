@@ -6,7 +6,7 @@ import { clinics, plans } from "@/server/dal";
 import { requireClinic } from "@/server/tenant";
 
 export const metadata: Metadata = {
-  title: "Portal do aluno — Progresso IO",
+  title: "Portal do aluno — Progresso Coach",
 };
 
 /**

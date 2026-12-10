@@ -10,7 +10,7 @@ import {
   Text,
 } from "@react-email/components";
 
-export const COACH_INVITE_EMAIL_SUBJECT = "Convite de coach — Progresso IO";
+export const COACH_INVITE_EMAIL_SUBJECT = "Convite de coach — Progresso Coach";
 
 type CoachInviteEmailProps = {
   /** Invitee's first name, for the greeting. */
@@ -33,7 +33,7 @@ export function CoachInviteEmail({
   return (
     <Html lang="pt-BR">
       <Head />
-      <Preview>Você foi convidado como coach no Progresso IO</Preview>
+      <Preview>Você foi convidado como coach no Progresso Coach</Preview>
       <Body style={main}>
         <Container style={container}>
           <Text style={brand}>
@@ -42,7 +42,7 @@ export function CoachInviteEmail({
           <Heading style={heading}>Convite de coach</Heading>
           <Text style={paragraph}>
             Olá, {firstName}! Você foi convidado para fazer parte da equipe de{" "}
-            {clinicName} no Progresso IO. Defina sua senha para ativar seu acesso
+            {clinicName} no Progresso Coach. Defina sua senha para ativar seu acesso
             de coach.
           </Text>
           <Section style={{ textAlign: "center", margin: "28px 0" }}>

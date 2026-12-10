@@ -2,16 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Acordo de Tratamento de Dados (DPA) — Progresso IO",
+  title: "Acordo de Tratamento de Dados (DPA) — Progresso Coach",
   description:
-    "Acordo de Tratamento de Dados Pessoais entre a clínica e o Progresso IO.",
+    "Acordo de Tratamento de Dados Pessoais entre a clínica e o Progresso Coach.",
 };
 
 const clauses: { title: string; paragraphs: string[]; items?: string[] }[] = [
   {
     title: "1. Partes e objeto",
     paragraphs: [
-      "Este acordo é parte do contrato do plano Clínica (ou de outro plano) entre a clínica ou o coach (o Controlador) e o Progresso IO (o Operador).",
+      "Este acordo é parte do contrato do plano Clínica (ou de outro plano) entre a clínica ou o coach (o Controlador) e o Progresso Coach (o Operador).",
       "Este acordo define como o Operador trata os dados pessoais dos alunos em nome do Controlador, conforme a Lei nº 13.709/2018 (LGPD).",
     ],
   },
@@ -135,7 +135,7 @@ export default function DpaPage() {
       </div>
 
       <section className="mt-12 grid gap-8 border-t border-border pt-8 text-sm text-muted-foreground sm:grid-cols-2">
-        {["Controlador (clínica ou coach)", "Operador (Progresso IO)"].map(
+        {["Controlador (clínica ou coach)", "Operador (Progresso Coach)"].map(
           (party) => (
             <div key={party} className="space-y-6">
               <p className="font-semibold text-foreground">{party}</p>

@@ -690,7 +690,7 @@ async function seed() {
     .set({ emailVerified: true, role: "coach", clinicId: coachClinic.id })
     .where(eq(schema.user.id, coach.id));
   // Give the demo coach a roomy plan so the seeded scenario isn't at the cap,
-  // plus a published branded portal (paid feature) so app.progresso.io/studio-forja
+  // plus a published branded portal (paid feature) so progressocoach.com/studio-forja
   // renders the microsite + branded login locally and in e2e.
   await db
     .update(schema.clinic)

@@ -10,7 +10,7 @@ import {
   Text,
 } from "@react-email/components";
 
-export const INVOICE_DUE_EMAIL_SUBJECT = "Sua fatura — Progresso IO";
+export const INVOICE_DUE_EMAIL_SUBJECT = "Sua fatura — Progresso Coach";
 
 type InvoiceDueEmailProps = {
   /** Coach's first name, for the greeting. */
@@ -57,7 +57,7 @@ export function InvoiceDueEmail({
           </Text>
           <Section style={{ textAlign: "center", margin: "28px 0" }}>
             <Button style={button} href={appUrl}>
-              Ver no Progresso IO
+              Ver no Progresso Coach
             </Button>
           </Section>
           <Text style={muted}>

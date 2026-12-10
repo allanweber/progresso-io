@@ -11,7 +11,7 @@ import {
 } from "@react-email/components";
 
 export const ADMIN_INVITE_EMAIL_SUBJECT =
-  "Convite de administrador — Progresso IO";
+  "Convite de administrador — Progresso Coach";
 
 type AdminInviteEmailProps = {
   /** Invitee's first name, for the greeting. */
@@ -31,7 +31,7 @@ export function AdminInviteEmail({
   return (
     <Html lang="pt-BR">
       <Head />
-      <Preview>Você foi convidado como administrador do Progresso IO</Preview>
+      <Preview>Você foi convidado como administrador do Progresso Coach</Preview>
       <Body style={main}>
         <Container style={container}>
           <Text style={brand}>
@@ -40,7 +40,7 @@ export function AdminInviteEmail({
           <Heading style={heading}>Convite de administrador</Heading>
           <Text style={paragraph}>
             Olá, {firstName}! Você foi convidado para administrar a plataforma
-            Progresso IO. Defina sua senha para ativar seu acesso de
+            Progresso Coach. Defina sua senha para ativar seu acesso de
             administrador.
           </Text>
           <Section style={{ textAlign: "center", margin: "28px 0" }}>

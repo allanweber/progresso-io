@@ -23,10 +23,27 @@ const dmSans = localFont({
   display: "swap",
 });
 
+const description =
+  "Reúna treinos, dietas, check-ins e mensagens automáticas em um só lugar. Menos tempo no celular, mais resultado para seus alunos.";
+
 export const metadata: Metadata = {
-  title: "Progresso IO — Gestão para personal coaches",
-  description:
-    "Reúna treinos, dietas, check-ins e mensagens automáticas em um só lugar. Menos tempo no celular, mais resultado para seus alunos.",
+  metadataBase: new URL("https://progressocoach.com"),
+  title: "Progresso Coach — Gestão para personal coaches",
+  description,
+  applicationName: "Progresso Coach",
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    url: "/",
+    siteName: "Progresso Coach",
+    title: "Progresso Coach — Gestão para personal coaches",
+    description,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Progresso Coach — Gestão para personal coaches",
+    description,
+  },
 };
 
 export default function RootLayout({

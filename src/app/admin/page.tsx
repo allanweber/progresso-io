@@ -5,7 +5,7 @@ import { BookOpen, ShieldCheck, Users } from "lucide-react";
 import { requireRole } from "@/lib/session";
 
 export const metadata: Metadata = {
-  title: "Admin — Progresso IO",
+  title: "Admin — Progresso Coach",
 };
 
 export default async function AdminDashboardPage() {

@@ -39,7 +39,7 @@ type SendOtpArgs = {
   type: OtpEmailType;
 };
 
-const FROM = process.env.EMAIL_FROM ?? "Progresso IO <no-reply@progresso.io>";
+const FROM = process.env.EMAIL_FROM ?? "Progresso Coach <no-reply@progressocoach.com>";
 
 const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)

@@ -196,7 +196,7 @@ export const showcase: Showcase[] = [
     description:
       "Monte a partir de um catálogo com a tabela TACO e veja kcal e macros somarem enquanto você digita. Cada alimento leva substituições, então o aluno troca o arroz pela mandioca sem te mandar mensagem.",
     image: "/landing/feat-diet.png",
-    alt: "Refeição montada no Progresso IO: alimentos em gramas e kcal, substituições e o total da refeição",
+    alt: "Refeição montada no Progresso Coach: alimentos em gramas e kcal, substituições e o total da refeição",
   },
   {
     title: "Treino com técnica, não só uma lista",

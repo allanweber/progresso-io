@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Termos de Uso — Progresso IO",
-  description: "Termos de Uso da plataforma Progresso IO.",
+  title: "Termos de Uso — Progresso Coach",
+  description: "Termos de Uso da plataforma Progresso Coach.",
 };
 
 const sections = [
   {
     title: "1. Aceitação dos termos",
-    body: "Ao criar uma conta ou utilizar o Progresso IO, você concorda com estes Termos de Uso. Se não concordar, não utilize a plataforma. Podemos atualizar estes termos periodicamente, e o uso contínuo do serviço após alterações significa que você as aceita.",
+    body: "Ao criar uma conta ou utilizar o Progresso Coach, você concorda com estes Termos de Uso. Se não concordar, não utilize a plataforma. Podemos atualizar estes termos periodicamente, e o uso contínuo do serviço após alterações significa que você as aceita.",
   },
   {
     title: "2. Descrição do serviço",
-    body: "O Progresso IO é uma plataforma de gestão para coaches e personal trainers, incluindo gestão de alunos, treinos, dietas, acompanhamento de evolução e comunicação. O serviço é oferecido no estado em que se encontra e pode evoluir ao longo do tempo.",
+    body: "O Progresso Coach é uma plataforma de gestão para coaches e personal trainers, incluindo gestão de alunos, treinos, dietas, acompanhamento de evolução e comunicação. O serviço é oferecido no estado em que se encontra e pode evoluir ao longo do tempo.",
   },
   {
     title: "3. Cadastro e conta",
@@ -28,11 +28,11 @@ const sections = [
   },
   {
     title: "6. Conteúdo e propriedade",
-    body: "O conteúdo que você cadastra (alunos, treinos, dietas) permanece seu. A marca, o software e a interface do Progresso IO são de nossa propriedade e não podem ser copiados ou redistribuídos sem autorização.",
+    body: "O conteúdo que você cadastra (alunos, treinos, dietas) permanece seu. A marca, o software e a interface do Progresso Coach são de nossa propriedade e não podem ser copiados ou redistribuídos sem autorização.",
   },
   {
     title: "7. Limitação de responsabilidade",
-    body: "O Progresso IO é uma ferramenta de organização e não substitui avaliação profissional, médica ou nutricional. Não nos responsabilizamos por decisões tomadas com base nas informações registradas na plataforma.",
+    body: "O Progresso Coach é uma ferramenta de organização e não substitui avaliação profissional, médica ou nutricional. Não nos responsabilizamos por decisões tomadas com base nas informações registradas na plataforma.",
   },
   {
     title: "8. Encerramento",

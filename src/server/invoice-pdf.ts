@@ -47,7 +47,7 @@ export function renderInvoicePdf(
       .fillColor(ACCENT)
       .font("Helvetica-Bold")
       .fontSize(20)
-      .text("Progresso IO", left, 50);
+      .text("Progresso Coach", left, 50);
     doc
       .fillColor(INK)
       .fontSize(22)
@@ -159,7 +159,7 @@ export function renderInvoicePdf(
       .font("Helvetica")
       .fontSize(8)
       .text(
-        "Documento gerado por Progresso IO — fatura da assinatura da clínica.",
+        "Documento gerado por Progresso Coach — fatura da assinatura da clínica.",
         left,
         doc.page.height - doc.page.margins.bottom - 12,
         { width, align: "center" },

@@ -583,7 +583,7 @@ export function DashboardShell({
         >
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle>Assinar o Progresso IO</DialogTitle>
+              <DialogTitle>Assinar o Progresso Coach</DialogTitle>
               <DialogDescription>
                 {subscribe.data
                   ? "Pague pelo Pix abaixo. Assim que o pagamento cair, liberamos seu plano."

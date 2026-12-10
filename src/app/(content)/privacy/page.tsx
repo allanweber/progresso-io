@@ -2,17 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Privacidade — Progresso IO",
-  description: "Política de Privacidade da plataforma Progresso IO.",
+  title: "Privacidade — Progresso Coach",
+  description: "Política de Privacidade da plataforma Progresso Coach.",
 };
 
 const sections: { title: string; paragraphs: string[]; items?: string[] }[] = [
   {
     title: "1. Quem é responsável pelos seus dados",
     paragraphs: [
-      "O Progresso IO é uma plataforma que coaches, personal trainers e clínicas usam para acompanhar os seus alunos.",
-      "Se você é aluno, o controlador dos seus dados é o coach ou a clínica que convidou você. O coach ou a clínica decide quais dados coletar e para que usar esses dados. O Progresso IO é o operador: guarda e processa os dados em nome do coach ou da clínica, conforme as instruções dele.",
-      "Se você é coach ou dono de uma clínica, o Progresso IO é o controlador dos dados da sua conta (nome, e-mail, plano e pagamento).",
+      "O Progresso Coach é uma plataforma que coaches, personal trainers e clínicas usam para acompanhar os seus alunos.",
+      "Se você é aluno, o controlador dos seus dados é o coach ou a clínica que convidou você. O coach ou a clínica decide quais dados coletar e para que usar esses dados. O Progresso Coach é o operador: guarda e processa os dados em nome do coach ou da clínica, conforme as instruções dele.",
+      "Se você é coach ou dono de uma clínica, o Progresso Coach é o controlador dos dados da sua conta (nome, e-mail, plano e pagamento).",
     ],
   },
   {
@@ -41,7 +41,7 @@ const sections: { title: string; paragraphs: string[]; items?: string[] }[] = [
     items: [
       "Os coaches da clínica que acompanha você podem ver os seus dados, as suas fotos incluídas. Uma clínica com vários coaches compartilha os alunos entre os coaches dela.",
       "Coaches de outras clínicas nunca veem os seus dados. Cada clínica é separada das outras.",
-      "A equipe do Progresso IO só acessa os dados quando é necessário para operar o serviço, dar suporte ou cumprir a lei.",
+      "A equipe do Progresso Coach só acessa os dados quando é necessário para operar o serviço, dar suporte ou cumprir a lei.",
       "Ninguém vende os seus dados. Não usamos os seus dados para publicidade.",
     ],
   },

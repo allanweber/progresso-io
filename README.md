@@ -1,4 +1,4 @@
-# Progresso IO
+# Progresso Coach
 
 SaaS platform for personal coaches in Brazil — student management, workouts,
 diets, WhatsApp automation, check-ins and progress tracking. All UI copy is in

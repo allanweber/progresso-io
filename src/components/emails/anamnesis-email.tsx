@@ -10,7 +10,7 @@ import {
   Text,
 } from "@react-email/components";
 
-export const ANAMNESIS_EMAIL_SUBJECT = "Sua anamnese — Progresso IO";
+export const ANAMNESIS_EMAIL_SUBJECT = "Sua anamnese — Progresso Coach";
 
 type AnamnesisEmailProps = {
   /** Coach/clinic display name, for the greeting. */

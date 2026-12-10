@@ -10,7 +10,7 @@ import {
   Text,
 } from "@react-email/components";
 
-export const INVITE_EMAIL_SUBJECT = "Seu convite — Progresso IO";
+export const INVITE_EMAIL_SUBJECT = "Seu convite — Progresso Coach";
 
 type InviteEmailProps = {
   /** Coach/clinic display name, for the greeting. */
@@ -33,7 +33,7 @@ export function InviteEmail({
   return (
     <Html lang="pt-BR">
       <Head />
-      <Preview>{`${clinicName} convidou você para o Progresso IO`}</Preview>
+      <Preview>{`${clinicName} convidou você para o Progresso Coach`}</Preview>
       <Body style={main}>
         <Container style={container}>
           <Text style={brand}>
@@ -42,7 +42,7 @@ export function InviteEmail({
           <Heading style={heading}>Você foi convidado</Heading>
           <Text style={paragraph}>
             Olá, {firstName}! <strong>{clinicName}</strong> convidou você para
-            acessar seus treinos e dietas no Progresso IO. Defina sua senha para
+            acessar seus treinos e dietas no Progresso Coach. Defina sua senha para
             ativar o acesso.
           </Text>
           <Section style={{ textAlign: "center", margin: "28px 0" }}>

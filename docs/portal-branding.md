@@ -1,7 +1,7 @@
 # Branded clinic portal
 
 A clinic on a paid plan can publish a **branded portal** at
-`app.progresso.io/<slug>` — a public microsite plus a branded sign-in for its
+`progressocoach.com/<slug>` — a public microsite plus a branded sign-in for its
 alunos. Path-based (same origin), so there's no DNS, cookie, or Cloudflare work:
 it ships entirely in the app.
 

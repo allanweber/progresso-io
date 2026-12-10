@@ -47,7 +47,7 @@
   {
     "key": "invoice_due",
     "title": "Fatura a vencer",
-    "body": "Oi {nome}! Sua fatura do Progresso IO {periodo}. 💳 Veja os detalhes e pague por aqui: {link}"
+    "body": "Oi {nome}! Sua fatura do Progresso Coach {periodo}. 💳 Veja os detalhes e pague por aqui: {link}"
   },
   {
     "key": "checkin_overdue",

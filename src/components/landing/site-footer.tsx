@@ -13,7 +13,7 @@ export function SiteFooter() {
   return (
     <footer className="bg-surface-dark px-6 py-12">
       <div className="mx-auto flex max-w-[1120px] flex-col items-start justify-between gap-4 sm:flex-row sm:items-center sm:gap-6">
-        <Logo size={28} className="text-white text-sm" />
+        <Logo size={28} onDark className="text-sm" />
 
         <div className="flex flex-wrap gap-6">
           {footerLinks.map((link) => (
@@ -27,7 +27,7 @@ export function SiteFooter() {
           ))}
         </div>
 
-        <div className="text-xs text-text-secondary">© 2025 Progresso IO</div>
+        <div className="text-xs text-text-secondary">© 2025 Progresso Coach</div>
       </div>
     </footer>
   );
