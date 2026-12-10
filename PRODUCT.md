@@ -31,7 +31,7 @@ manual invoice ledger, watches AI spend. Lives outside every clinic.
 
 ## Product Purpose
 
-Progresso IO is a SaaS platform that lets a Brazilian personal coach run their
+Progresso Coach is a SaaS platform that lets a Brazilian personal coach run their
 whole practice in one place — students, workouts, diets, anamneses, check-ins,
 evolution tracking, calendar — and automate the communication around it over
 **WhatsApp**, which is the channel their students already live in.
@@ -77,7 +77,7 @@ without building them:
   a reminder first. This cadence is the product's heartbeat and the main
   recurring cost driver.
 - **Branded clinic portal.** A paid clinic publishes a public microsite and
-  branded sign-in at `app.progresso.io/<slug>`, themed with its own logo and
+  branded sign-in at `progressocoach.com/<slug>`, themed with its own logo and
   accent color. Clinic branding sits on top of Progresso's, and both must survive.
 - **Trial, then Pix.** Every clinic starts on Free with a **14-day trial** that
   grants Solo-level capability (`clinic.trial_ends_at`, no cron needed — it is
@@ -124,8 +124,8 @@ reports, wearables, referral, landing pages, white-label PWA).
 
 ## Brand Commitments
 
-- **Name:** Progresso IO. Wordmark is a rounded square "P" mark plus the
-  "Progresso IO" text (`src/components/brand/logo.tsx`), with an inverted
+- **Name:** Progresso Coach. Wordmark is a rounded square "P" mark plus the
+  "Progresso Coach" text (`src/components/brand/logo.tsx`), with an inverted
   treatment for dark and green surfaces.
 - **All UI copy is Brazilian Portuguese.** All route segments and URLs are
   **English** (`/register`, `/forgot-password` — not `/registro`). The one legacy

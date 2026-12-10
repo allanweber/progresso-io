@@ -5,8 +5,8 @@ import { BrandPanel } from "@/components/auth/brand-panel";
 import { RegisterWizard } from "@/components/auth/register-wizard";
 
 export const metadata: Metadata = {
-  title: "Criar conta — Progresso IO",
-  description: "Crie sua conta Progresso IO. 14 dias grátis, sem cartão.",
+  title: "Criar conta — Progresso Coach",
+  description: "Crie sua conta Progresso Coach. 14 dias grátis, sem cartão.",
 };
 
 export default function RegistroPage() {

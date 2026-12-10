@@ -14,7 +14,7 @@ import {
 import { clinics } from "@/server/dal";
 
 /**
- * Public clinic microsite at `app.progresso.io/<slug>` (path-based, same origin).
+ * Public clinic microsite at `progressocoach.com/<slug>` (path-based, same origin).
  * A branded landing — logo, name, headline, description, contact links — with an
  * "Área do aluno" CTA into the branded login. Server-rendered by slug; resolves
  * only for a clinic on a paid plan with the slug set (else 404). No session, no
@@ -124,7 +124,7 @@ export default async function ClinicPortalPage({ params }: Params) {
       <footer className="pb-8 text-center text-xs text-muted-foreground">
         Powered by{" "}
         <Link href="/" className="font-medium hover:underline">
-          Progresso IO
+          Progresso Coach
         </Link>
       </footer>
     </main>

@@ -279,7 +279,7 @@ export function accentThemeVars(
  * The path prefix every link a coach sends a student should carry.
  *
  * A clinic with a published Portal do aluno owns an address its students
- * recognise, and an invite that drops them on a bare `progresso.io` page throws
+ * recognise, and an invite that drops them on a bare `progressocoach.com` page throws
  * that away at the one moment branding matters most — first contact. So when the
  * portal resolves, links go under it (`/studio-forja/invite/accept?token=…`);
  * otherwise they stay on the canonical unbranded routes.

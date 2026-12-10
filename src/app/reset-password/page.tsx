@@ -4,8 +4,8 @@ import { AuthCard } from "@/components/auth/auth-card";
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
 
 export const metadata: Metadata = {
-  title: "Redefinir senha — Progresso IO",
-  description: "Redefina sua senha Progresso IO com o código enviado por e-mail.",
+  title: "Redefinir senha — Progresso Coach",
+  description: "Redefina sua senha Progresso Coach com o código enviado por e-mail.",
 };
 
 export default async function ResetPasswordPage({

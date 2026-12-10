@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { ContactForm } from "./contact-form";
 
 export const metadata: Metadata = {
-  title: "Contato — Progresso IO",
-  description: "Fale com a equipe do Progresso IO.",
+  title: "Contato — Progresso Coach",
+  description: "Fale com a equipe do Progresso Coach.",
 };
 
 export default function ContactPage() {
@@ -29,7 +29,7 @@ export default function ContactPage() {
           Prefere começar agora?
         </h2>
         <p className="mx-auto mt-1 max-w-md text-sm text-white/80">
-          Crie sua conta gratuitamente e conheça o Progresso IO na prática.
+          Crie sua conta gratuitamente e conheça o Progresso Coach na prática.
         </p>
         <Button asChild variant="secondary" size="lg" className="mt-4">
           <Link href="/register">Começar grátis</Link>

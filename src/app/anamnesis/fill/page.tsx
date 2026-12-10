@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { AnamnesisFillIsland } from "@/components/anamneses/anamnesis-fill-island";
 
 export const metadata: Metadata = {
-  title: "Anamnese — Progresso IO",
+  title: "Anamnese — Progresso Coach",
 };
 
 /**

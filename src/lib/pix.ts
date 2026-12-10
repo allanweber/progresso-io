@@ -141,7 +141,7 @@ export function pixReceiver(): {
   if (!key) return null;
   return {
     key,
-    merchantName: process.env.PIX_MERCHANT_NAME?.trim() || "Progresso IO",
+    merchantName: process.env.PIX_MERCHANT_NAME?.trim() || "Progresso Coach",
     merchantCity: process.env.PIX_MERCHANT_CITY?.trim() || "SAO PAULO",
   };
 }

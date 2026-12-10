@@ -4,7 +4,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Progresso IO design tokens — "A Ficha na Mesa" (The Chart on the Desk).
+ * Progresso Coach design tokens — "A Ficha na Mesa" (The Chart on the Desk).
  *
  * Primary is emerald (#059669). Neutrals are a WARM greige ramp, not the cool
  * slate this file used to carry. The difference is small per-swatch (R leads B

@@ -146,7 +146,7 @@ export function createAuth({
   const localOrigin = /^http:\/\/(localhost|127\.0\.0\.1)([:/]|$)/.test(authBaseUrl);
 
   const options = {
-    appName: "Progresso IO",
+    appName: "Progresso Coach",
     secret,
     baseURL: authBaseUrl,
 

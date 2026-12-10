@@ -21,22 +21,22 @@ export const OTP_EMAIL_COPY: Record<
   { subject: string; heading: string; intro: string }
 > = {
   "email-verification": {
-    subject: "Confirme sua conta — Progresso IO",
+    subject: "Confirme sua conta — Progresso Coach",
     heading: "Confirme sua conta",
-    intro: "Use o código abaixo para ativar sua conta no Progresso IO.",
+    intro: "Use o código abaixo para ativar sua conta no Progresso Coach.",
   },
   "forget-password": {
-    subject: "Redefina sua senha — Progresso IO",
+    subject: "Redefina sua senha — Progresso Coach",
     heading: "Redefinir senha",
     intro: "Use o código abaixo para redefinir a senha da sua conta.",
   },
   "sign-in": {
-    subject: "Seu código de acesso — Progresso IO",
+    subject: "Seu código de acesso — Progresso Coach",
     heading: "Código de acesso",
     intro: "Use o código abaixo para entrar na sua conta.",
   },
   "change-email": {
-    subject: "Confirme seu novo e-mail — Progresso IO",
+    subject: "Confirme seu novo e-mail — Progresso Coach",
     heading: "Confirmar e-mail",
     intro: "Use o código abaixo para confirmar seu novo endereço de e-mail.",
   },

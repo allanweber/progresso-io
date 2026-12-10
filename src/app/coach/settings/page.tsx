@@ -805,7 +805,7 @@ function ClinicSettingsForm({ initial }: { initial: ClinicSettingsDto }) {
               <p className="py-2 text-body-dense text-muted-foreground">
                 Publique um endereço com a sua marca —{" "}
                 <span className="font-medium text-foreground">
-                  app.progresso.io/sua-clinica
+                  progressocoach.com/sua-clinica
                 </span>{" "}
                 — com logo, descrição e uma tela de login personalizada para os
                 seus alunos. Disponível a partir do plano Solo.
@@ -869,7 +869,7 @@ function ClinicSettingsForm({ initial }: { initial: ClinicSettingsDto }) {
                     return (
                       <div className="space-y-1.5">
                         <Label htmlFor="portalSlug">Endereço do portal</Label>
-                        {/* Kept hand-rolled only for the `app.progresso.io/`
+                        {/* Kept hand-rolled only for the `progressocoach.com/`
                             affix, which the shared Input cannot carry — but it
                             now wears the system's interactive stroke (1.5px)
                             and its two-signal focus (emerald border + a 3px
@@ -882,7 +882,7 @@ function ClinicSettingsForm({ initial }: { initial: ClinicSettingsDto }) {
                           )}
                         >
                           <span className="shrink-0 text-muted-foreground">
-                            app.progresso.io/
+                            progressocoach.com/
                           </span>
                           <input
                             id="portalSlug"
@@ -1022,7 +1022,7 @@ function ClinicSettingsForm({ initial }: { initial: ClinicSettingsDto }) {
                         </div>
                         <p className="text-label text-muted-foreground">
                           Colore os botões e destaques do seu portal público
-                          (app.progresso.io/{initial.portalSlug || "sua-clinica"}).
+                          (progressocoach.com/{initial.portalSlug || "sua-clinica"}).
                           Sem cor escolhida, usamos o verde padrão.
                         </p>
                         {err ? (

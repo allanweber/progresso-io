@@ -40,7 +40,7 @@ export function Hero() {
         </h1>
 
         <p className="mx-auto mb-9 max-w-[520px] text-[clamp(16px,2vw,19px)] leading-[1.65] text-text-secondary">
-          Progresso IO reúne treinos, dietas, check-ins e mensagens prontas para
+          Progresso Coach reúne treinos, dietas, check-ins e mensagens prontas para
           enviar em um único lugar. Menos tempo no celular, mais resultado para seus
           alunos.
         </p>
@@ -70,7 +70,7 @@ export function Hero() {
         <div className="hidden overflow-hidden rounded-[20px] border border-black/5 bg-card shadow-theatre lg:block">
           <Image
             src="/landing/app-dashboard.png"
-            alt="Painel do Progresso IO com a fila do dia: check-ins aguardando resposta, agenda e conversas de WhatsApp"
+            alt="Painel do Progresso Coach com a fila do dia: check-ins aguardando resposta, agenda e conversas de WhatsApp"
             width={1440}
             height={800}
             // The largest paint on the page, above the fold: it must not wait

@@ -569,7 +569,7 @@ function SetupGuide({
                     <Label htmlFor="portalSlug">Endereço do portal</Label>
                     <div className="flex items-center gap-2">
                       <span className="shrink-0 text-body-dense text-muted-foreground">
-                        app.progresso.io/
+                        progressocoach.com/
                       </span>
                       <Input
                         id="portalSlug"

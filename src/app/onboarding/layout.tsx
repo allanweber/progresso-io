@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/session";
 import { requireClinic } from "@/server/tenant";
 
 export const metadata: Metadata = {
-  title: "Configuração inicial — Progresso IO",
+  title: "Configuração inicial — Progresso Coach",
 };
 
 /**

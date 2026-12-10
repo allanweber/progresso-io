@@ -1,5 +1,5 @@
 ---
-name: Progresso IO
+name: Progresso Coach
 description: A chart on a warm desk — white sheets lit from above, emerald reserved for what is alive.
 colors:
   primary: "#059669"
@@ -167,13 +167,13 @@ components:
     padding: "8px 12px"
 ---
 
-# Design System: Progresso IO
+# Design System: Progresso Coach
 
 ## Overview
 
 **Creative North Star: "A Ficha na Mesa" (The Chart on the Desk)**
 
-Progresso IO looks like a chart lying on a warm, well-lit desk. The app itself is
+Progresso Coach looks like a chart lying on a warm, well-lit desk. The app itself is
 a single rounded sheet floating on that desk; inside it, white panels are further
 sheets, separated from the page by the light falling around them rather than by
 a drawn rule. Information is dense but never crowded: a coach scanning fifty

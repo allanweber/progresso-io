@@ -4,8 +4,8 @@ import { BrandPanel } from "@/components/auth/brand-panel";
 import { LoginForm } from "@/components/auth/login-form";
 
 export const metadata: Metadata = {
-  title: "Entrar — Progresso IO",
-  description: "Acesse sua conta Progresso IO.",
+  title: "Entrar — Progresso Coach",
+  description: "Acesse sua conta Progresso Coach.",
 };
 
 export default async function LoginPage({
