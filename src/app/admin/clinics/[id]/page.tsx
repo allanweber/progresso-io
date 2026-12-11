@@ -109,6 +109,7 @@ export default function AdminClinicDetailPage() {
   const [payTarget, setPayTarget] = useState<InvoiceDto | null>(null);
   const [cancelTarget, setCancelTarget] = useState<InvoiceDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<InvoiceDto | null>(null);
+  const [blockConfirm, setBlockConfirm] = useState(false);
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ["admin-clinic", id] });
@@ -133,6 +134,19 @@ export default function AdminClinicDetailPage() {
     onSuccess: () => {
       invalidate();
       setDeleteTarget(null);
+    },
+  });
+
+  const blockMut = useMutation({
+    mutationFn: (blocked: boolean) =>
+      apiFetch<{ ok: true; blocked: boolean }>(
+        `/api/admin/clinics/${id}/block`,
+        { method: "PUT", body: JSON.stringify({ blocked }) },
+      ),
+    onSuccess: () => {
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ["admin-clinics"] });
+      setBlockConfirm(false);
     },
   });
 
@@ -167,6 +181,84 @@ export default function AdminClinicDetailPage() {
           {clinic.coachCount} coach(es) · {clinic.studentCount} aluno(s)
         </p>
       </div>
+
+      <section className="rounded-2xl bg-card p-5 shadow-rest">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">Acesso</h2>
+            <p className="text-body-dense text-muted-foreground">
+              {clinic.blockedAt
+                ? `Bloqueada em ${formatDateBR(clinic.blockedAt.slice(0, 10))}. Coaches e alunos não conseguem entrar e veem o aviso de pagamento.`
+                : "Bloqueie a clínica se o pagamento atrasar. Todos os coaches e alunos saem na hora e não conseguem entrar de novo."}
+            </p>
+          </div>
+          {clinic.blockedAt ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => blockMut.mutate(false)}
+              disabled={blockMut.isPending}
+            >
+              {blockMut.isPending ? "Desbloqueando…" : "Desbloquear acesso"}
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setBlockConfirm(true)}
+              className="text-destructive hover:text-destructive"
+            >
+              Bloquear por falta de pagamento
+            </Button>
+          )}
+        </div>
+        {blockMut.isError && !blockConfirm && (
+          <p className="mt-3 text-body-dense text-destructive">
+            {blockMut.error instanceof ApiError
+              ? blockMut.error.message
+              : "Não foi possível alterar o acesso."}
+          </p>
+        )}
+      </section>
+
+      <Dialog
+        open={blockConfirm}
+        onOpenChange={(o) => {
+          if (!o && !blockMut.isPending) setBlockConfirm(false);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Bloquear clínica</DialogTitle>
+          </DialogHeader>
+          <p className="text-body-dense text-muted-foreground">
+            <strong className="text-foreground">{clinic.name}</strong> perde o
+            acesso agora: todos os coaches e alunos saem do app e não conseguem
+            entrar até você desbloquear. Os dados não são apagados.
+          </p>
+          {blockMut.isError && (
+            <p className="text-body-dense text-destructive">
+              {blockMut.error instanceof ApiError
+                ? blockMut.error.message
+                : "Não foi possível bloquear a clínica."}
+            </p>
+          )}
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline" disabled={blockMut.isPending}>
+                Voltar
+              </Button>
+            </DialogClose>
+            <Button
+              variant="destructive"
+              onClick={() => blockMut.mutate(true)}
+              disabled={blockMut.isPending}
+            >
+              {blockMut.isPending ? "Bloqueando…" : "Bloquear acesso"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Plan control + history */}
       <section className="rounded-2xl bg-card p-5 shadow-rest">
@@ -452,7 +544,7 @@ export default function AdminClinicDetailPage() {
 function BackLink() {
   return (
     <Link
-      href="/admin/maintenance"
+      href="/admin/clinics"
       className="inline-flex items-center gap-1.5 text-body-dense font-medium text-muted-foreground hover:text-foreground"
     >
       <ArrowLeft className="size-4" />

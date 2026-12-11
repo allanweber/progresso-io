@@ -42,40 +42,60 @@ export type AdminClinicRow = {
   intendedPlan: Plan | null;
   /** End of the sign-up trial. Only in force while `plan` is still `free`. */
   trialEndsAt: Date | null;
+  blockedAt: Date | null;
   ownerName: string | null;
   ownerEmail: string | null;
   coachCount: number;
   studentCount: number;
   createdAt: Date;
+  nextDueDate: string | null;
+  overdueSince: string | null;
 };
+
+function adminClinicColumns(today: string) {
+  return {
+    id: schema.clinic.id,
+    name: schema.clinic.name,
+    plan: schema.clinic.plan,
+    intendedPlan: schema.clinic.intendedPlan,
+    trialEndsAt: schema.clinic.trialEndsAt,
+    blockedAt: schema.clinic.blockedAt,
+    ownerName: schema.user.name,
+    ownerEmail: schema.user.email,
+    createdAt: schema.clinic.createdAt,
+    coachCount: sql<number>`(
+      select count(*)::int from "user" u
+      where u.clinic_id = ${schema.clinic.id} and u.role = 'coach'
+    )`,
+    studentCount: sql<number>`(
+      select count(*)::int from ${schema.student} where ${schema.student.clinicId} = ${schema.clinic.id}
+    )`,
+    nextDueDate: sql<string | null>`(
+      select min(i.due_date)::text from ${schema.invoice} i
+      where i.clinic_id = ${schema.clinic.id} and i.status = 'pending' and i.due_date >= ${today}::date
+    )`,
+    overdueSince: sql<string | null>`(
+      select min(i.due_date)::text from ${schema.invoice} i
+      where i.clinic_id = ${schema.clinic.id} and i.status = 'pending' and i.due_date < ${today}::date
+    )`,
+  };
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
 /**
  * Every clinic on the platform with its owner and how many coaches + students it
  * holds — the payload for the admin "Clínicas" manager. Cross-tenant, admin only.
  * (Superset of {@link listClinics}: the id/name filters keep working off it.)
  */
-export async function listAllClinics(db: DB): Promise<AdminClinicRow[]> {
+export async function listAllClinics(
+  db: DB,
+  today: string = todayIso(),
+): Promise<AdminClinicRow[]> {
   return db
-    .select({
-      id: schema.clinic.id,
-      name: schema.clinic.name,
-      plan: schema.clinic.plan,
-      // Subscription context for the admin detail page: what the coach asked
-      // for at sign-up (so the manual fatura bills the right plan) and when the
-      // trial runs out (it is never a `plan`, so it can't be read from above).
-      intendedPlan: schema.clinic.intendedPlan,
-      trialEndsAt: schema.clinic.trialEndsAt,
-      ownerName: schema.user.name,
-      ownerEmail: schema.user.email,
-      createdAt: schema.clinic.createdAt,
-      coachCount: sql<number>`(
-        select count(*)::int from "user" u
-        where u.clinic_id = ${schema.clinic.id} and u.role = 'coach'
-      )`,
-      studentCount: sql<number>`(
-        select count(*)::int from ${schema.student} where ${schema.student.clinicId} = ${schema.clinic.id}
-      )`,
-    })
+    .select(adminClinicColumns(today))
     .from(schema.clinic)
     .leftJoin(schema.user, eq(schema.user.id, schema.clinic.ownerUserId))
     .orderBy(asc(schema.clinic.name));
@@ -85,32 +105,44 @@ export async function listAllClinics(db: DB): Promise<AdminClinicRow[]> {
 export async function getClinicAdminRow(
   db: DB,
   id: string,
+  today: string = todayIso(),
 ): Promise<AdminClinicRow | null> {
   const [row] = await db
-    .select({
-      id: schema.clinic.id,
-      name: schema.clinic.name,
-      plan: schema.clinic.plan,
-      // Subscription context for the admin detail page: what the coach asked
-      // for at sign-up (so the manual fatura bills the right plan) and when the
-      // trial runs out (it is never a `plan`, so it can't be read from above).
-      intendedPlan: schema.clinic.intendedPlan,
-      trialEndsAt: schema.clinic.trialEndsAt,
-      ownerName: schema.user.name,
-      ownerEmail: schema.user.email,
-      createdAt: schema.clinic.createdAt,
-      coachCount: sql<number>`(
-        select count(*)::int from "user" u
-        where u.clinic_id = ${schema.clinic.id} and u.role = 'coach'
-      )`,
-      studentCount: sql<number>`(
-        select count(*)::int from ${schema.student} where ${schema.student.clinicId} = ${schema.clinic.id}
-      )`,
-    })
+    .select(adminClinicColumns(today))
     .from(schema.clinic)
     .leftJoin(schema.user, eq(schema.user.id, schema.clinic.ownerUserId))
     .where(eq(schema.clinic.id, id));
   return row ?? null;
+}
+
+export async function setClinicBlocked(
+  db: DB,
+  clinicId: string,
+  blocked: boolean,
+): Promise<{ found: boolean; endedSessions: number }> {
+  return db.transaction(async (tx) => {
+    const [clinic] = await tx
+      .update(schema.clinic)
+      .set({ blockedAt: blocked ? new Date() : null })
+      .where(eq(schema.clinic.id, clinicId))
+      .returning({ id: schema.clinic.id });
+    if (!clinic) return { found: false, endedSessions: 0 };
+    if (!blocked) return { found: true, endedSessions: 0 };
+
+    const ended = await tx
+      .delete(schema.session)
+      .where(
+        inArray(
+          schema.session.userId,
+          tx
+            .select({ id: schema.user.id })
+            .from(schema.user)
+            .where(eq(schema.user.clinicId, clinicId)),
+        ),
+      )
+      .returning({ id: schema.session.id });
+    return { found: true, endedSessions: ended.length };
+  });
 }
 
 /**

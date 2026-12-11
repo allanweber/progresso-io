@@ -144,11 +144,11 @@ test.describe("admin: diet & workout maintenance", () => {
 test.describe("admin: clinic maintenance", () => {
   // Non-destructive: only exercises the type-to-confirm gate, then cancels — the
   // isolated clinic the other tests rely on must survive.
-  test("Clínicas tab lists clinics and gates delete behind type-to-confirm", async ({
+  test("Clínicas page lists clinics and gates delete behind type-to-confirm", async ({
     page,
   }) => {
-    await page.goto("/admin/maintenance");
-    await page.getByRole("tab", { name: "Clínicas" }).click();
+    await page.goto("/admin/clinics");
+    await page.getByRole("searchbox", { name: "Buscar clínica" }).fill(CLINIC);
 
     const row = page.getByRole("row", { name: new RegExp(CLINIC) });
     await expect(row).toBeVisible();

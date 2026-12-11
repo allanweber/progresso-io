@@ -3,6 +3,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { count, eq } from "drizzle-orm";
 import { nextCookies } from "better-auth/next-js";
@@ -11,14 +12,25 @@ import { emailOTP } from "better-auth/plugins/email-otp";
 
 import { db as defaultDb, schema, type DB } from "@/db";
 import type { Plan } from "@/db/schema";
-import { sendOtpEmail, type SendOtp } from "@/lib/email";
+import { CLINIC_BLOCKED_MESSAGES, type ClinicBlockedCode } from "@/lib/clinic-block";
+import {
+  sendNewClinicEmail,
+  sendOtpEmail,
+  type NotifyNewClinic,
+  type SendOtp,
+} from "@/lib/email";
+import { PLAN_META } from "@/lib/plans";
 import {
   ADMIN_ROLES,
   DEFAULT_ROLE,
   bootstrapAdminEmail,
   isAdminEmail,
 } from "@/lib/roles";
-import { attachUserToClinic, createClinicForOwner } from "@/server/dal/clinics";
+import {
+  attachUserToClinic,
+  clinicBlockForUser,
+  createClinicForOwner,
+} from "@/server/dal/clinics";
 
 /** OTP validity window, in seconds. */
 const OTP_EXPIRES_IN = 60 * 10;
@@ -88,6 +100,7 @@ type CreateAuthOptions = {
   db?: Parameters<typeof drizzleAdapter>[0];
   /** OTP delivery. Injectable so tests can capture codes instead of sending. */
   sendOtp?: SendOtp;
+  notifyNewClinic?: NotifyNewClinic;
   /**
    * Whether to attach the `nextCookies` plugin. Enabled in the app so cookies
    * flush from server actions; disabled in tests, which call `auth.api`
@@ -104,6 +117,7 @@ type CreateAuthOptions = {
 export function createAuth({
   db = defaultDb,
   sendOtp = sendOtpEmail,
+  notifyNewClinic = sendNewClinicEmail,
   nextCookiesPlugin = true,
 }: CreateAuthOptions = {}) {
   const googleConfigured =
@@ -244,10 +258,34 @@ export function createAuth({
               trialFrom: new Date(),
             });
             await attachUserToClinic(database, u.id, clinic.id);
+            await notifyNewClinic({
+              clinicName: clinic.name,
+              coachName: u.name?.trim() || "—",
+              coachEmail: (createdUser as { email: string }).email,
+              intendedPlanName: clinic.intendedPlan
+                ? PLAN_META[clinic.intendedPlan].name
+                : null,
+              trialEndsAt: clinic.trialEndsAt,
+            });
             // Starter templates (anamneses + diets + workouts) are NOT seeded
             // here — sign-up stays minimal. They're seeded in one background pass
             // on the coach's first sign-in (`ensureClinicStarters`, fired by the
             // /coach layout island), so a heavy first-sign-in never slows sign-up.
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async (session) => {
+            if ((session as { impersonatedBy?: string | null }).impersonatedBy) return;
+            const access = await clinicBlockForUser(database, session.userId);
+            if (!access.blocked) return;
+            const code: ClinicBlockedCode =
+              access.role === "aluno" ? "CLINIC_BLOCKED_STUDENT" : "CLINIC_BLOCKED";
+            throw new APIError("FORBIDDEN", {
+              code,
+              message: CLINIC_BLOCKED_MESSAGES[code],
+            });
           },
         },
       },

@@ -55,6 +55,18 @@ export async function createClinicForOwner(
   return clinic;
 }
 
+export async function clinicBlockForUser(
+  db: DB,
+  userId: string,
+): Promise<{ blocked: boolean; role: string | null }> {
+  const [row] = await db
+    .select({ role: schema.user.role, blockedAt: schema.clinic.blockedAt })
+    .from(schema.user)
+    .innerJoin(schema.clinic, eq(schema.clinic.id, schema.user.clinicId))
+    .where(eq(schema.user.id, userId));
+  return { blocked: !!row?.blockedAt, role: row?.role ?? null };
+}
+
 /** Attaches a user to a clinic (bootstrap). */
 export async function attachUserToClinic(
   db: DB,

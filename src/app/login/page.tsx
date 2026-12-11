@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { BrandPanel } from "@/components/auth/brand-panel";
 import { LoginForm } from "@/components/auth/login-form";
+import { clinicBlockedMessage } from "@/lib/clinic-block";
 
 export const metadata: Metadata = {
   title: "Entrar — Progresso Coach",
@@ -19,6 +20,7 @@ export default async function LoginPage({
   }>;
 }) {
   const { reset, error, verified, activated } = await searchParams;
+  const blockedMessage = clinicBlockedMessage(error);
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
@@ -28,7 +30,8 @@ export default async function LoginPage({
           justReset={reset === "1"}
           justVerified={verified === "1"}
           justActivated={activated === "1"}
-          oauthError={error === "google"}
+          oauthError={!!error && !blockedMessage}
+          blockedMessage={blockedMessage}
         />
       </div>
     </div>

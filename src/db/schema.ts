@@ -305,6 +305,7 @@ export const clinic = pgTable(
     plan: text("plan").$type<Plan>().default("free").notNull(),
     intendedPlan: text("intended_plan").$type<Plan>(),
     trialEndsAt: timestamp("trial_ends_at"),
+    blockedAt: timestamp("blocked_at"),
     ownerUserId: text("owner_user_id")
       .notNull()
       .references((): AnyPgColumn => user.id),

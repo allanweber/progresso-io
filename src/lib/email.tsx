@@ -436,6 +436,52 @@ export async function sendSubscriptionRequestEmail({
   }
 }
 
+export type NewClinicNotice = {
+  clinicName: string;
+  coachName: string;
+  coachEmail: string;
+  intendedPlanName: string | null;
+  trialEndsAt: Date | null;
+};
+
+export async function sendNewClinicEmail({
+  clinicName,
+  coachName,
+  coachEmail,
+  intendedPlanName,
+  trialEndsAt,
+}: NewClinicNotice): Promise<void> {
+  const subject = `Nova clínica cadastrada — ${clinicName}`;
+  const text = [
+    `Clínica: ${clinicName}`,
+    `Coach: ${coachName} <${coachEmail}>`,
+    `Plano escolhido no cadastro: ${intendedPlanName ?? "nenhum"}`,
+    `Teste grátis até: ${trialEndsAt ? trialEndsAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "sem teste"}`,
+  ].join("\n");
+
+  captureOutbox({ to: CONTACT_TO ?? "", subject, kind: "new_clinic" });
+
+  if (!resend || !CONTACT_TO) {
+    console.info(`[email:dev] new clinic: ${clinicName} (${coachEmail})`);
+    return;
+  }
+
+  try {
+    await resend.emails.send({
+      from: FROM,
+      to: CONTACT_TO,
+      replyTo: coachEmail,
+      subject,
+      text,
+    });
+    logger.info("email.sent", { template: "new_clinic" });
+  } catch (error) {
+    logger.error("email.send_failed", { err: error, template: "new_clinic" });
+  }
+}
+
+export type NotifyNewClinic = typeof sendNewClinicEmail;
+
 type SendInvoiceDueArgs = {
   email: string;
   firstName: string;
