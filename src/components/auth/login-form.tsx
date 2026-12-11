@@ -15,15 +15,18 @@ export function LoginForm({
   justVerified,
   justActivated,
   oauthError,
+  blockedMessage,
 }: {
   justReset?: boolean;
   justVerified?: boolean;
   justActivated?: boolean;
   oauthError?: boolean;
+  blockedMessage?: string;
 }) {
   const [state, formAction] = useActionState(signIn, undefined);
   const banner =
     state?.formError ??
+    blockedMessage ??
     (oauthError ? "Não foi possível entrar com o Google. Tente novamente." : undefined);
 
   return (

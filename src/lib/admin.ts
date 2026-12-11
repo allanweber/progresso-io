@@ -37,12 +37,72 @@ export type AdminClinicDto = {
   intendedPlan: string | null;
   /** ISO end of the sign-up trial; only in force while `plan` is `free`. */
   trialEndsAt: string | null;
+  blockedAt: string | null;
   ownerName: string | null;
   ownerEmail: string | null;
   coachCount: number;
   studentCount: number;
   createdAt: string;
+  nextDueDate: string | null;
+  overdueSince: string | null;
 };
+
+export const CLINIC_STATUS_VALUES = [
+  "subscribed",
+  "trial",
+  "trial_ended",
+  "free",
+  "blocked",
+] as const;
+export type ClinicStatus = (typeof CLINIC_STATUS_VALUES)[number];
+
+export const CLINIC_STATUS_LABELS: Record<ClinicStatus, string> = {
+  subscribed: "Assinante",
+  trial: "Em teste",
+  trial_ended: "Teste encerrado",
+  free: "Gratuito",
+  blocked: "Bloqueada",
+};
+
+export function clinicStatus(
+  clinic: Pick<AdminClinicDto, "plan" | "trialEndsAt" | "blockedAt">,
+  now: Date,
+): ClinicStatus {
+  if (clinic.blockedAt) return "blocked";
+  if (clinic.plan !== "free") return "subscribed";
+  if (!clinic.trialEndsAt) return "free";
+  return new Date(clinic.trialEndsAt) > now ? "trial" : "trial_ended";
+}
+
+export const CLINIC_INVOICE_STATES = ["overdue", "upcoming", "none"] as const;
+export type ClinicInvoiceState = (typeof CLINIC_INVOICE_STATES)[number];
+
+export const CLINIC_INVOICE_STATE_LABELS: Record<ClinicInvoiceState, string> = {
+  overdue: "Em atraso",
+  upcoming: "Em dia",
+  none: "Sem fatura em aberto",
+};
+
+export function daysBetweenIso(fromIso: string, toIso: string): number {
+  const ms =
+    Date.parse(`${toIso.slice(0, 10)}T00:00:00Z`) -
+    Date.parse(`${fromIso.slice(0, 10)}T00:00:00Z`);
+  return Math.round(ms / 86_400_000);
+}
+
+export function clinicInvoiceState(
+  clinic: Pick<AdminClinicDto, "nextDueDate" | "overdueSince">,
+  todayIso: string,
+): { state: ClinicInvoiceState; daysLate: number } {
+  if (clinic.overdueSince) {
+    return {
+      state: "overdue",
+      daysLate: daysBetweenIso(clinic.overdueSince, todayIso),
+    };
+  }
+  if (clinic.nextDueDate) return { state: "upcoming", daysLate: 0 };
+  return { state: "none", daysLate: 0 };
+}
 
 /** A platform student row: the student plus its clinic name and access flag. */
 export type AdminStudentDto = StudentDto & {
@@ -59,6 +119,8 @@ export const adminStudentFilterSchema = z.object({
   clinicId: z.string().uuid("Clínica inválida.").optional(),
   email: z.string().trim().toLowerCase().max(200).optional(),
 });
+
+export const clinicBlockSchema = z.object({ blocked: z.boolean() });
 
 export type AdminStudentFilterValues = z.output<typeof adminStudentFilterSchema>;
 

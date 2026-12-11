@@ -61,6 +61,41 @@ describe("admin clinics manager", () => {
     expect(row.studentCount).toBe(1);
   });
 
+  it("reports the next due date and the oldest overdue pending invoice", async () => {
+    const c = await coachClinic("owner-inv@example.com", "Owner Inv");
+    const base = {
+      clinicId: c.clinicId,
+      competencia: "2026-03-01",
+      issuedAt: "2026-03-01",
+      planSnapshot: "solo" as const,
+    };
+    await db.insert(schema.invoice).values([
+      { ...base, number: 9001, status: "pending", dueDate: "2026-03-05" },
+      { ...base, number: 9002, status: "pending", dueDate: "2026-03-08" },
+      { ...base, number: 9003, status: "pending", dueDate: "2026-03-20" },
+      { ...base, number: 9004, status: "pending", dueDate: "2026-03-15" },
+      { ...base, number: 9005, status: "paid", dueDate: "2026-03-01" },
+      { ...base, number: 9006, status: "canceled", dueDate: "2026-03-11" },
+    ]);
+
+    const row = (await admin.listAllClinics(h, "2026-03-10")).find(
+      (x) => x.id === c.clinicId,
+    )!;
+    expect(row.overdueSince).toBe("2026-03-05");
+    expect(row.nextDueDate).toBe("2026-03-15");
+
+    const detail = await admin.getClinicAdminRow(h, c.clinicId, "2026-03-25");
+    expect(detail?.overdueSince).toBe("2026-03-05");
+    expect(detail?.nextDueDate).toBeNull();
+  });
+
+  it("reports no invoice dates for a clinic without pending invoices", async () => {
+    const c = await coachClinic("owner-none@example.com", "Owner None");
+    const row = await admin.getClinicAdminRow(h, c.clinicId, "2026-03-10");
+    expect(row?.overdueSince).toBeNull();
+    expect(row?.nextDueDate).toBeNull();
+  });
+
   it("hard-deletes a clinic: wipes its data + users, leaves others intact", async () => {
     const victim = await coachClinic("owner-b@example.com", "Owner B");
     const survivor = await coachClinic("owner-c@example.com", "Owner C");

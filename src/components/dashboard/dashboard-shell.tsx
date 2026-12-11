@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   BookOpen,
+  Building2,
   CalendarDays,
   ClipboardList,
   Database,
@@ -126,6 +127,7 @@ function navGroups(
     groups.push({
       title: "Catálogo",
       items: [
+        { href: "/admin/clinics", label: "Clínicas", icon: Building2 },
         { href: "/admin/students", label: "Alunos", icon: Users },
         { href: "/admin/foods", label: "Alimentos", icon: BookOpen },
         { href: "/admin/exercises", label: "Exercícios", icon: Dumbbell },

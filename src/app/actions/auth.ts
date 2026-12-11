@@ -335,7 +335,7 @@ export const signInWithGoogle = withAction(
     let url: string | undefined;
     try {
       const result = await auth.api.signInSocial({
-        body: { provider: "google", callbackURL: "/dashboard" },
+        body: { provider: "google", callbackURL: "/dashboard", errorCallbackURL: "/login" },
         headers: await headers(),
       });
       url = result.url;

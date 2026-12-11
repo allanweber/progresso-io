@@ -20,12 +20,10 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-/** Opens the Clínicas tab and follows the clinic link to its detail page. */
+/** Opens the Clínicas page and follows the clinic link to its detail page. */
 async function openClinicDetail(page: Page) {
-  await page.goto("/admin/maintenance");
-  await page.getByRole("tab", { name: "Clínicas" }).click();
-  // Wait for the clinics list to render before following the link — the tab
-  // content loads via a query, and clicking too early misses the link.
+  await page.goto("/admin/clinics");
+  await page.getByRole("searchbox", { name: "Buscar clínica" }).fill(CLINIC);
   const link = page.getByRole("link", { name: CLINIC }).first();
   await expect(link).toBeVisible({ timeout: 15_000 });
   await link.click();
