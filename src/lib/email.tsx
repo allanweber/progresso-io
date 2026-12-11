@@ -45,6 +45,19 @@ const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
   : null;
 
+async function deliver(
+  client: Resend,
+  payload: Parameters<Resend["emails"]["send"]>[0],
+  fields: Record<string, unknown>,
+): Promise<void> {
+  const { error } = await client.emails.send(payload);
+  if (error) {
+    logger.error("email.send_failed", { err: error, ...fields });
+    return;
+  }
+  logger.info("email.sent", fields);
+}
+
 /** Renders the OTP e-mail to HTML + plain text. Exported for testing. */
 export async function renderOtpEmail(
   otp: string,
@@ -80,8 +93,11 @@ export async function sendOtpEmail({ email, otp, type }: SendOtpArgs): Promise<v
 
   const { subject, html, text } = await renderOtpEmail(otp, type);
   try {
-    await resend.emails.send({ from: FROM, to: email, subject, html, text });
-    logger.info("email.sent", { template: "otp", type });
+    await deliver(
+      resend,
+      { from: FROM, to: email, subject, html, text },
+      { template: "otp", type },
+    );
   } catch (error) {
     logger.error("email.send_failed", { err: error, template: "otp", type });
     throw error;
@@ -136,14 +152,17 @@ export async function sendInviteEmail({
     render(element, { plainText: true }),
   ]);
   try {
-    await resend.emails.send({
-      from: FROM,
-      to: email,
-      subject: INVITE_EMAIL_SUBJECT,
-      html,
-      text,
-    });
-    logger.info("email.sent", { template: "invite" });
+    await deliver(
+      resend,
+      {
+        from: FROM,
+        to: email,
+        subject: INVITE_EMAIL_SUBJECT,
+        html,
+        text,
+      },
+      { template: "invite" },
+    );
   } catch (error) {
     logger.error("email.send_failed", { err: error, template: "invite" });
     throw error;
@@ -201,14 +220,17 @@ export async function sendAnamnesisEmail({
     render(element, { plainText: true }),
   ]);
   try {
-    await resend.emails.send({
-      from: FROM,
-      to: email,
-      subject: ANAMNESIS_EMAIL_SUBJECT,
-      html,
-      text,
-    });
-    logger.info("email.sent", { template: "anamnesis" });
+    await deliver(
+      resend,
+      {
+        from: FROM,
+        to: email,
+        subject: ANAMNESIS_EMAIL_SUBJECT,
+        html,
+        text,
+      },
+      { template: "anamnesis" },
+    );
   } catch (error) {
     logger.error("email.send_failed", { err: error, template: "anamnesis" });
     throw error;
@@ -258,14 +280,17 @@ export async function sendAdminInviteEmail({
     render(element, { plainText: true }),
   ]);
   try {
-    await resend.emails.send({
-      from: FROM,
-      to: email,
-      subject: ADMIN_INVITE_EMAIL_SUBJECT,
-      html,
-      text,
-    });
-    logger.info("email.sent", { template: "admin_invite" });
+    await deliver(
+      resend,
+      {
+        from: FROM,
+        to: email,
+        subject: ADMIN_INVITE_EMAIL_SUBJECT,
+        html,
+        text,
+      },
+      { template: "admin_invite" },
+    );
   } catch (error) {
     logger.error("email.send_failed", { err: error, template: "admin_invite" });
     throw error;
@@ -318,14 +343,17 @@ export async function sendCoachInviteEmail({
     render(element, { plainText: true }),
   ]);
   try {
-    await resend.emails.send({
-      from: FROM,
-      to: email,
-      subject: COACH_INVITE_EMAIL_SUBJECT,
-      html,
-      text,
-    });
-    logger.info("email.sent", { template: "coach_invite" });
+    await deliver(
+      resend,
+      {
+        from: FROM,
+        to: email,
+        subject: COACH_INVITE_EMAIL_SUBJECT,
+        html,
+        text,
+      },
+      { template: "coach_invite" },
+    );
   } catch (error) {
     logger.error("email.send_failed", { err: error, template: "coach_invite" });
     throw error;
@@ -359,14 +387,17 @@ export async function sendContactEmail({
   }
 
   try {
-    await resend.emails.send({
-      from: FROM,
-      to: CONTACT_TO,
-      replyTo: email,
-      subject,
-      text,
-    });
-    logger.info("email.sent", { template: "contact" });
+    await deliver(
+      resend,
+      {
+        from: FROM,
+        to: CONTACT_TO,
+        replyTo: email,
+        subject,
+        text,
+      },
+      { template: "contact" },
+    );
   } catch (error) {
     logger.error("email.send_failed", { err: error, template: "contact" });
     throw error;
@@ -419,14 +450,17 @@ export async function sendSubscriptionRequestEmail({
   }
 
   try {
-    await resend.emails.send({
-      from: FROM,
-      to: CONTACT_TO,
-      replyTo: coachEmail,
-      subject,
-      text,
-    });
-    logger.info("email.sent", { template: "subscription_request" });
+    await deliver(
+      resend,
+      {
+        from: FROM,
+        to: CONTACT_TO,
+        replyTo: coachEmail,
+        subject,
+        text,
+      },
+      { template: "subscription_request" },
+    );
   } catch (error) {
     // Swallowed on purpose — see the note above.
     logger.error("email.send_failed", {
@@ -467,14 +501,17 @@ export async function sendNewClinicEmail({
   }
 
   try {
-    await resend.emails.send({
-      from: FROM,
-      to: CONTACT_TO,
-      replyTo: coachEmail,
-      subject,
-      text,
-    });
-    logger.info("email.sent", { template: "new_clinic" });
+    await deliver(
+      resend,
+      {
+        from: FROM,
+        to: CONTACT_TO,
+        replyTo: coachEmail,
+        subject,
+        text,
+      },
+      { template: "new_clinic" },
+    );
   } catch (error) {
     logger.error("email.send_failed", { err: error, template: "new_clinic" });
   }
@@ -540,15 +577,18 @@ export async function sendInvoiceDueEmail({
     render(element, { plainText: true }),
   ]);
   try {
-    await resend.emails.send({
-      from: FROM,
-      to: email,
-      subject: INVOICE_DUE_EMAIL_SUBJECT,
-      html,
-      text,
-      attachments: [{ filename: pdfFilename, content: pdf }],
-    });
-    logger.info("email.sent", { template: "invoice_due" });
+    await deliver(
+      resend,
+      {
+        from: FROM,
+        to: email,
+        subject: INVOICE_DUE_EMAIL_SUBJECT,
+        html,
+        text,
+        attachments: [{ filename: pdfFilename, content: pdf }],
+      },
+      { template: "invoice_due" },
+    );
   } catch (error) {
     logger.error("email.send_failed", { err: error, template: "invoice_due" });
   }
